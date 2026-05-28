@@ -21,6 +21,7 @@ import (
 	"github.com/charmbracelet/glow/v2/internal/alerts"
 	"github.com/charmbracelet/glow/v2/internal/highlight"
 	"github.com/charmbracelet/glow/v2/internal/links"
+	"github.com/charmbracelet/glow/v2/internal/mermaid"
 	"github.com/charmbracelet/glow/v2/internal/typography"
 	"github.com/charmbracelet/glow/v2/ui"
 	"github.com/charmbracelet/glow/v2/utils"
@@ -48,6 +49,7 @@ var (
 	showLineNumbers  bool
 	preserveNewLines bool
 	mouse            bool
+	sixelMode        string
 
 	rootCmd = &cobra.Command{
 		Use:   "glow [SOURCE|DIR]",
@@ -316,6 +318,11 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		content = typography.Process(content)
 	}
 
+	var mermaidSubs map[string]string
+	if !isCode && mermaid.ParseSixelMode(sixelMode).Enabled() {
+		content, mermaidSubs = mermaid.Preprocess(content, nil)
+	}
+
 	out, err := r.Render(content)
 	if err != nil {
 		return fmt.Errorf("unable to render markdown: %w", err)
@@ -323,6 +330,9 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 
 	// Post-process: add OSC 8 clickable hyperlinks
 	out = links.AddOSC8Links(out)
+
+	// Post-process: splice rendered mermaid diagrams back in
+	out = mermaid.PostProcess(out, mermaidSubs)
 
 	// display
 	switch {
@@ -420,6 +430,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", false, "enable mouse wheel (TUI-mode only)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
+	rootCmd.Flags().StringVar(&sixelMode, "sixel", "auto", "render mermaid diagrams inline via Sixel (auto|always|never)")
 
 	// Config bindings
 	_ = viper.BindPFlag("pager", rootCmd.Flags().Lookup("pager"))

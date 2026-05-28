@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/glow/v2/internal/alerts"
 	"github.com/charmbracelet/glow/v2/internal/highlight"
 	"github.com/charmbracelet/glow/v2/internal/links"
+	"github.com/charmbracelet/glow/v2/internal/mermaid"
 	"github.com/charmbracelet/glow/v2/internal/typography"
 	"github.com/charmbracelet/glow/v2/utils"
 	"github.com/charmbracelet/lipgloss"
@@ -457,6 +458,11 @@ func glamourRender(m pagerModel, markdown string) (string, error) {
 		markdown = typography.Process(markdown)
 	}
 
+	var mermaidSubs map[string]string
+	if !isCode && mermaid.SixelSupported() {
+		markdown, mermaidSubs = mermaid.Preprocess(markdown, nil)
+	}
+
 	out, err := r.Render(markdown)
 	if err != nil {
 		return "", fmt.Errorf("error rendering markdown: %w", err)
@@ -464,6 +470,9 @@ func glamourRender(m pagerModel, markdown string) (string, error) {
 
 	// Post-process: add OSC 8 clickable hyperlinks
 	out = links.AddOSC8Links(out)
+
+	// Post-process: splice rendered mermaid diagrams back in
+	out = mermaid.PostProcess(out, mermaidSubs)
 
 	if isCode {
 		out = strings.TrimSpace(out)

@@ -70,7 +70,21 @@ moonpool/
 │   └── utils.go             # RemoveFrontmatter, IsMarkdownFile, WrapCodeBlock, GlamourStyle
 │
 ├── internal/
-│   └── screencap/           # Win32 window screenshot capture
+│   ├── alerts/              # GitHub Alerts preprocessor (> [!NOTE] etc.)
+│   ├── highlight/           # ==text== highlight preprocessor
+│   ├── typography/          # Smart quotes/dashes/ellipsis preprocessor
+│   ├── links/               # OSC 8 hyperlink post-processor
+│   ├── mermaid/             # Mermaid block renderer (embeds mmdr.exe + go-sixel)
+│   │   ├── bin/mmdr.exe     # Embedded Rust mermaid renderer (MIT)
+│   │   ├── embed_windows.go # //go:embed + cache extraction
+│   │   ├── embed_other.go   # Stub for non-Windows builds
+│   │   ├── mmdr.go          # Subprocess wrapper -> PNG bytes
+│   │   ├── sixel.go         # PNG -> Sixel escape sequence
+│   │   ├── preprocess.go    # Extract ```mermaid blocks -> placeholders
+│   │   ├── postprocess.go   # Splice Sixel back into glamour output
+│   │   └── detect.go        # Terminal capability + --sixel mode
+│   ├── moonpoolstyle/       # Custom heading style (colors, underlines)
+│   └── screencap/           # Win32 window screenshot capture (Windows only)
 │       └── screencap_windows.go
 │
 ├── testdata/
@@ -91,12 +105,18 @@ moonpool/
 Source file/URL → read bytes
     → utils.RemoveFrontmatter()
     → utils.IsMarkdownFile() ? content : utils.WrapCodeBlock()
+    → alerts.Process(content)             # > [!NOTE] -> styled blockquote
+    → highlight.Process(content)          # ==text== -> bold + 🟡
+    → typography.Process(content)         # --, ---, ... -> – — …
+    → mermaid.Preprocess(content)         # ```mermaid blocks -> SHA placeholders + sub map
     → glamour.NewTermRenderer(style, width, ...)
     → renderer.Render(content) → ANSI string
+    → links.AddOSC8Links(out)             # URLs -> OSC 8 hyperlinks
+    → mermaid.PostProcess(out, subs)      # placeholders -> Sixel escape sequences
     → stdout (pipe mode) or pager TUI (interactive mode)
 ```
 
-Key function: `glamourRender()` in `ui/pager.go` (TUI path) and `executeCLI()` in `main.go` (pipe path).
+Key function: `glamourRender()` in `ui/pager.go` (TUI path) and `executeCLI()` in `main.go` (pipe path). The mermaid pre/post pair is gated on `mermaid.SixelSupported()` (TUI) or `mermaid.ParseSixelMode(--sixel).Enabled()` (CLI).
 
 ## Testing Approach
 

@@ -249,7 +249,7 @@ Use `#FF5733` for the accent color.
 
 ### Tier 3 — High Impact, Hard (Platform Constrained)
 
-#### 12. Mermaid Diagrams ⭐ PRIMARY GOAL
+#### 12. Mermaid Diagrams ⭐ PRIMARY GOAL — ✅ IMPLEMENTED
 ```markdown
 ```mermaid
 graph LR
@@ -260,25 +260,20 @@ graph LR
 | Dimension | Rating |
 |-----------|--------|
 | Relevance | 🔴 Critical — used extensively in GitHub READMEs and technical docs |
-| Difficulty | 🟥 Very Hard |
-| Blocker | 📺 Windows Terminal has no graphics protocol (no Sixel, no Kitty). 📦 Mermaid requires Node.js/browser for rendering. ⚙️ Glamour has no extension hook. |
+| Difficulty | 🟥 Very Hard (was) — ✅ Shipped |
+| Status | ✅ **Implemented for Windows Terminal ≥ 1.22** (Sixel) |
 
-**Current behavior:** Renders as a syntax-highlighted code block showing the raw mermaid DSL.
-**Target behavior (ideal):** Rendered diagram as an inline terminal image.
-**Target behavior (realistic for WT):** One or more of:
-- ASCII art approximation (no good Go library exists today)
-- "Press Enter to open in browser" → launches mermaid.live with encoded diagram
-- External render to PNG → open in default image viewer
-- When running in a terminal WITH graphics support (WezTerm, Kitty), render inline via Sixel/Kitty
+**Behavior today:** Mermaid blocks are rendered inline as Sixel images on Sixel-capable terminals. On other terminals they remain as fenced code blocks. A `--sixel=auto|always|never` flag controls the mode (default `auto`).
 
-**Approach options:**
-| Option | Pros | Cons |
-|--------|------|------|
-| Pre-process + `mmdc` → PNG → Sixel | High quality | Requires Node.js, won't display on WT |
-| Pre-process + `mermaid-rs-renderer` (Rust) → PNG → Sixel | No Node.js | Still won't display on WT, needs CGO or subprocess |
-| ASCII art via `mermaid-ascii` Go library | Works everywhere | Only supports flowcharts + sequence diagrams |
-| Detect + launch browser | Zero dependencies | Not inline, disruptive UX |
-| Detect + display styled placeholder | Simple | User can't see the diagram |
+**Architecture:**
+- The `mmdr` Windows binary (1jehuang/mermaid-rs-renderer, MIT, v0.2.2) is embedded into `moonpool.exe` via `go:embed` and extracted to the user cache dir on first run.
+- `mattn/go-sixel` (MIT) encodes the rendered PNG to Sixel.
+- `internal/mermaid.Preprocess` extracts ```mermaid blocks, swaps each for a unique SHA-based placeholder, and the `PostProcess` step splices the Sixel sequence back into glamour's ANSI output.
+- On render failure the original source is shown plus an italic error annotation — the document never crashes.
+
+**Limitations:**
+- Windows-only today (cross-compiled binary for `mmdr` on non-Windows hosts is not bundled).
+- mmdr is still maturing — fidelity vs `mmdc` is improving release over release, but complex flowcharts may differ in layout.
 
 ---
 
@@ -375,7 +370,7 @@ Worth noting: glamour has a known bug (issue #313) where nested blockquotes are 
 | 9 | TOC / Outline Nav | 🟡 Common | 🟨 Medium | |
 | 10 | Definition Lists | 🟢 Niche | ⬜ Trivial | ✅ Yes |
 | 11 | Color Preview Swatches | 🟢 Niche | 🟦 Easy | ✅ Yes |
-| 12 | **Mermaid Diagrams** | 🔴 Critical | 🟥 Very Hard | ⭐ Primary goal |
+| 12 | **Mermaid Diagrams** | 🔴 Critical | 🟥 Very Hard | ✅ Done (WT ≥ 1.22 Sixel via embedded mmdr) |
 | 13 | Images (inline) | 🔴 Critical | 🟥 Very Hard | 📺 WT blocker |
 | 14 | Math / LaTeX | 🟡 Common | 🟧–🟥 | Phased |
 | 15 | SVG Rendering | 🟡 Common | 🟥 Very Hard | 📺 WT blocker |
