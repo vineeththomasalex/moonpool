@@ -3,6 +3,7 @@ package mermaid
 import (
 	"bytes"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -39,6 +40,52 @@ func TestSixelMode_Enabled(t *testing.T) {
 	}
 	// SixelAuto's result depends on the host terminal and is exercised
 	// elsewhere; we don't assert on it here.
+}
+
+func TestSixelSupported_Defaults(t *testing.T) {
+	// Snapshot and clear all env vars that influence detection so the test
+	// is deterministic regardless of where it runs.
+	saved := map[string]string{}
+	for _, k := range []string{"MOONPOOL_SIXEL", "WT_SESSION", "TERM_PROGRAM", "TERM"} {
+		saved[k] = os.Getenv(k)
+		os.Unsetenv(k)
+	}
+	t.Cleanup(func() {
+		for k, v := range saved {
+			if v == "" {
+				os.Unsetenv(k)
+			} else {
+				os.Setenv(k, v)
+			}
+		}
+	})
+
+	// Default-on policy: with no env hints at all, assume Sixel works.
+	if !SixelSupported() {
+		t.Error("default policy should assume Sixel is supported")
+	}
+
+	// MOONPOOL_SIXEL=off forces false.
+	os.Setenv("MOONPOOL_SIXEL", "off")
+	if SixelSupported() {
+		t.Error("MOONPOOL_SIXEL=off should disable Sixel")
+	}
+
+	// MOONPOOL_SIXEL=on forces true (even on a hostile terminal).
+	os.Setenv("MOONPOOL_SIXEL", "on")
+	os.Setenv("TERM", "dumb")
+	if !SixelSupported() {
+		t.Error("MOONPOOL_SIXEL=on should enable Sixel")
+	}
+
+	// WT_SESSION set + no MOONPOOL_SIXEL → enabled (this is the regression we
+	// fixed: previously we required wt.exe --version to parse, which fails
+	// when the binary returns empty output to a redirected stdout).
+	os.Unsetenv("MOONPOOL_SIXEL")
+	os.Setenv("WT_SESSION", "test-session")
+	if !SixelSupported() {
+		t.Error("WT_SESSION present should imply Sixel support by default")
+	}
 }
 
 func TestVersionAtLeast(t *testing.T) {

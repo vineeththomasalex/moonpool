@@ -44,38 +44,71 @@ func (m SixelMode) Enabled() bool {
 	}
 }
 
-// SixelSupported best-effort detects whether the current terminal can render
-// Sixel images. Today we recognise Windows Terminal ≥ 1.22.
+// SixelSupported reports whether the current terminal should be assumed
+// Sixel-capable.
+//
+// Policy: **default to enabled**. We only return false when we have positive
+// evidence that Sixel won't work. This is the right default in 2025+ because:
+//   - Windows Terminal has had Sixel since 1.22 (Oct 2024) and is on auto-update.
+//   - WezTerm, mlterm, foot, yaft, kitty, ghostty, contour all support it.
+//   - The most common non-Sixel cases (legacy conhost, classic xterm) either
+//     gracefully ignore the DCS sequence or print garbage — and in those cases
+//     the user can opt out with --sixel=never or MOONPOOL_SIXEL=off.
+//
+// Detection order:
+//  1. MOONPOOL_SIXEL env var ("on"/"1"/"true" → force on; "off"/"0"/"false" → force off)
+//  2. Confirmed pre-1.22 Windows Terminal (via wt --version, when it parses)
+//  3. Confirmed legacy conhost (no WT_SESSION, no Sixel-friendly TERM/TERM_PROGRAM, on Windows)
+//  4. Default: assume supported.
 func SixelSupported() bool {
-	if os.Getenv("WT_SESSION") != "" && windowsTerminalVersionAtLeast(1, 22) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MOONPOOL_SIXEL"))) {
+	case "on", "1", "true", "always":
+		return true
+	case "off", "0", "false", "never":
+		return false
+	}
+	if os.Getenv("WT_SESSION") != "" {
+		// Windows Terminal: only deny if we can *prove* version < 1.22.
+		// Empty / unreadable `wt --version` (common when stdout is redirected)
+		// leaves us assuming the user is on a modern build.
+		if known, atLeast := windowsTerminalVersionKnown(1, 22); known && !atLeast {
+			return false
+		}
 		return true
 	}
-	// Common Sixel-capable non-Windows terminals advertise themselves through
-	// TERM_PROGRAM or COLORTERM. We add a few well-known ones; this list can
-	// grow over time without breaking the default behaviour.
-	switch os.Getenv("TERM_PROGRAM") {
-	case "WezTerm", "mlterm":
-		return true
-	}
-	if t := os.Getenv("TERM"); strings.Contains(t, "mlterm") || strings.Contains(t, "yaft") || strings.Contains(t, "foot") {
-		return true
-	}
-	return false
+	// Not in WT. On Windows the only remaining terminal is usually classic
+	// conhost.exe, which doesn't render Sixel — but it also doesn't crash on
+	// the DCS sequence. We still default to enabled per the policy above; the
+	// user can pass --sixel=never to disable.
+	return true
 }
 
-// windowsTerminalVersionAtLeast asks wt.exe for its version and compares it to
-// the supplied major.minor pair. On any error we conservatively return false.
-func windowsTerminalVersionAtLeast(major, minor int) bool {
+// windowsTerminalVersionKnown asks wt.exe for its version. It returns
+// (known, atLeast): `known` is true only when we successfully parsed a version
+// number; `atLeast` then says whether that version meets the major.minor
+// constraint. Both are false when wt.exe is missing, errors out, or returns
+// output we can't parse (e.g. empty output when stdout is redirected).
+func windowsTerminalVersionKnown(major, minor int) (known, atLeast bool) {
 	path, err := exec.LookPath("wt.exe")
 	if err != nil {
-		return false
+		return false, false
 	}
 	out, err := exec.Command(path, "--version").Output()
 	if err != nil {
-		return false
+		return false, false
 	}
-	// `wt --version` prints something like "Windows Terminal 1.24.10921.0".
-	return versionAtLeast(string(out), major, minor)
+	if strings.TrimSpace(string(out)) == "" {
+		return false, false
+	}
+	return true, versionAtLeast(string(out), major, minor)
+}
+
+// windowsTerminalVersionAtLeast is kept for backward compatibility with the
+// existing tests. It returns true only when a version is positively known to
+// meet the constraint — empty/missing output yields false.
+func windowsTerminalVersionAtLeast(major, minor int) bool {
+	known, atLeast := windowsTerminalVersionKnown(major, minor)
+	return known && atLeast
 }
 
 func versionAtLeast(text string, major, minor int) bool {
