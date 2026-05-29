@@ -320,7 +320,7 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 
 	var mermaidSubs map[string]string
 	if !isCode && mermaid.ParseSixelMode(sixelMode).Enabled() {
-		content, mermaidSubs = mermaid.Preprocess(content, nil)
+		content, mermaidSubs = mermaid.Preprocess(content, nil, mermaid.TargetWidthPx(int(width)))
 	}
 
 	out, err := r.Render(content)

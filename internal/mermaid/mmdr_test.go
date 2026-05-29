@@ -9,7 +9,7 @@ import (
 )
 
 func TestRender_FlowchartProducesPNG(t *testing.T) {
-	png, err := Render([]byte("flowchart LR\n    A-->B\n"))
+	png, err := Render([]byte("flowchart LR\n    A-->B\n"), 0)
 	if err != nil {
 		t.Fatalf("Render failed: %v", err)
 	}
@@ -22,13 +22,13 @@ func TestRender_FlowchartProducesPNG(t *testing.T) {
 }
 
 func TestRender_EmptySourceRejected(t *testing.T) {
-	if _, err := Render([]byte("   \n\t\n")); err == nil {
+	if _, err := Render([]byte("   \n\t\n"), 0); err == nil {
 		t.Error("expected error for empty source, got nil")
 	}
 }
 
 func TestEncodePNGToSixel(t *testing.T) {
-	png, err := Render([]byte("flowchart LR; A-->B\n"))
+	png, err := Render([]byte("flowchart LR; A-->B\n"), 0)
 	if err != nil {
 		t.Fatalf("Render failed: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestEncodePNGToSixel(t *testing.T) {
 }
 
 func TestDefaultRenderer_EndToEnd(t *testing.T) {
-	out, err := DefaultRenderer([]byte("flowchart LR; A-->B\n"))
+	out, err := DefaultRenderer([]byte("flowchart LR; A-->B\n"), 0)
 	if err != nil {
 		t.Fatalf("DefaultRenderer failed: %v", err)
 	}

@@ -24,10 +24,21 @@ const renderTimeout = 20 * time.Second
 // Render invokes the embedded mmdr binary, piping `source` (raw mermaid DSL)
 // into stdin and reading PNG bytes from a temp file. The returned slice owns
 // its bytes and the temp file is removed before the function returns.
-func Render(source []byte) ([]byte, error) {
+//
+// If targetWidthPx > 0 and the rendered PNG is wider than targetWidthPx, it
+// is resampled down (preserving aspect ratio) so it fits the terminal. The
+// result — keyed by (source, width, theme) — is cached on disk so subsequent
+// calls (e.g. terminal resize re-renders) are fast.
+func Render(source []byte, targetWidthPx int) ([]byte, error) {
 	if len(bytes.TrimSpace(source)) == 0 {
 		return nil, fmt.Errorf("mermaid: empty source")
 	}
+	theme := themeArg()
+	key := cacheKey(source, targetWidthPx, theme)
+	if cached := cacheGet(key); cached != nil {
+		return cached, nil
+	}
+
 	bin, err := binaryPath()
 	if err != nil {
 		return nil, err
@@ -46,8 +57,8 @@ func Render(source []byte) ([]byte, error) {
 	defer cancel()
 
 	args := []string{"-i", "-", "-e", "png", "-o", tmpPath}
-	if themeFlag := themeArg(); themeFlag != "" {
-		args = append(args, "-c", themeFlag)
+	if theme != "" {
+		args = append(args, "-c", theme)
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -71,6 +82,9 @@ func Render(source []byte) ([]byte, error) {
 	if len(png) < 8 || string(png[:8]) != "\x89PNG\r\n\x1a\n" {
 		return nil, fmt.Errorf("mermaid: mmdr did not produce a valid PNG (%d bytes)", len(png))
 	}
+
+	png = resizePNGIfWider(png, targetWidthPx)
+	cachePut(key, png)
 	return png, nil
 }
 

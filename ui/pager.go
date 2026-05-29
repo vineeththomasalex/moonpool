@@ -460,7 +460,7 @@ func glamourRender(m pagerModel, markdown string) (string, error) {
 
 	var mermaidSubs map[string]string
 	if !isCode && mermaid.SixelSupported() {
-		markdown, mermaidSubs = mermaid.Preprocess(markdown, nil)
+		markdown, mermaidSubs = mermaid.Preprocess(markdown, nil, mermaid.TargetWidthPx(width))
 	}
 
 	out, err := r.Render(markdown)

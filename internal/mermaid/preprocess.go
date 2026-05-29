@@ -15,12 +15,17 @@ import (
 const placeholderPrefix = "MOONPOOLMERMAIDPH"
 
 // Renderer is the function used by Preprocess to turn mermaid source into a
-// Sixel escape sequence. Injected so tests can substitute a fake.
-type Renderer func(source []byte) (string, error)
+// Sixel escape sequence. The targetWidthPx parameter is the desired image
+// width in pixels (0 means "use renderer defaults" — no resampling). The
+// renderer may ignore the hint if it cannot honor it. Injected so tests can
+// substitute a fake.
+type Renderer func(source []byte, targetWidthPx int) (string, error)
 
 // DefaultRenderer renders via the embedded mmdr binary + go-sixel encoder.
-func DefaultRenderer(source []byte) (string, error) {
-	png, err := Render(source)
+// The targetWidthPx is forwarded to Render so the PNG is resampled before
+// Sixel encoding if it would otherwise overflow the terminal.
+func DefaultRenderer(source []byte, targetWidthPx int) (string, error) {
+	png, err := Render(source, targetWidthPx)
 	if err != nil {
 		return "", err
 	}
@@ -32,10 +37,14 @@ func DefaultRenderer(source []byte) (string, error) {
 // placeholder → Sixel escape sequence ready to be spliced back in by
 // PostProcess. When `render` is nil DefaultRenderer is used.
 //
+// targetWidthPx is the pixel width hint passed to each render call so the
+// produced image fits the terminal's column width. Pass 0 to render at
+// renderer defaults.
+//
 // Blocks that fail to render are left in place as plain ```mermaid fenced
 // code blocks with an `_mermaid render error: …_` line so the user still
 // sees the source.
-func Preprocess(md string, render Renderer) (string, map[string]string) {
+func Preprocess(md string, render Renderer, targetWidthPx int) (string, map[string]string) {
 	if render == nil {
 		render = DefaultRenderer
 	}
@@ -84,7 +93,7 @@ func Preprocess(md string, render Renderer) (string, map[string]string) {
 		// body line so the source we render matches what the author typed.
 		body := stripIndent(bodyLines, indent)
 		source := strings.Join(body, "\n")
-		sixelSeq, err := render([]byte(source))
+		sixelSeq, err := render([]byte(source), targetWidthPx)
 		if err != nil {
 			out.WriteString(renderErrorBlock(indent, body, err))
 			// Don't write a trailing newline — renderErrorBlock already

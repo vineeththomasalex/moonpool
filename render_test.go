@@ -507,7 +507,7 @@ t.Fatalf("failed to create renderer: %v", err)
 content := alerts.Process(raw)
 content = highlight.Process(content)
 content = typography.Process(content)
-content, subs := mermaid.Preprocess(content, nil)
+content, subs := mermaid.Preprocess(content, nil, 0)
 
 ansiOut, err = r.Render(content)
 if err != nil {

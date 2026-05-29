@@ -111,7 +111,7 @@ func TestVersionAtLeast(t *testing.T) {
 
 func TestPreprocess_NoBlocks(t *testing.T) {
 	in := "# Hello\n\nJust prose, no diagrams.\n"
-	out, subs := Preprocess(in, failRenderer(t))
+	out, subs := Preprocess(in, failRenderer(t), 0)
 	if out != in {
 		t.Errorf("Preprocess changed unrelated markdown:\nwant %q\ngot  %q", in, out)
 	}
@@ -123,13 +123,13 @@ func TestPreprocess_NoBlocks(t *testing.T) {
 func TestPreprocess_OneBlock(t *testing.T) {
 	in := "# Diagram\n\n```mermaid\nflowchart LR; A-->B\n```\n\nMore text.\n"
 	rendered := false
-	out, subs := Preprocess(in, func(src []byte) (string, error) {
+	out, subs := Preprocess(in, func(src []byte, w int) (string, error) {
 		rendered = true
 		if !bytes.Equal(bytes.TrimSpace(src), []byte("flowchart LR; A-->B")) {
 			t.Errorf("renderer received unexpected source: %q", src)
 		}
 		return "\x1bP;FAKE-SIXEL\x1b\\", nil
-	})
+	}, 800)
 	if !rendered {
 		t.Fatal("renderer was not called")
 	}
@@ -147,10 +147,10 @@ func TestPreprocess_OneBlock(t *testing.T) {
 func TestPreprocess_MultipleBlocks(t *testing.T) {
 	in := "```mermaid\nA\n```\n\nfoo\n\n```mermaid\nB\n```\n"
 	count := 0
-	out, subs := Preprocess(in, func(src []byte) (string, error) {
+	out, subs := Preprocess(in, func(src []byte, w int) (string, error) {
 		count++
 		return "\x1bP;X\x1b\\", nil
-	})
+	}, 0)
 	if count != 2 {
 		t.Errorf("expected 2 render calls, got %d", count)
 	}
@@ -165,9 +165,9 @@ func TestPreprocess_MultipleBlocks(t *testing.T) {
 
 func TestPreprocess_IdenticalBlocksDedupe(t *testing.T) {
 	in := "```mermaid\nA\n```\n\n```mermaid\nA\n```\n"
-	out, subs := Preprocess(in, func(src []byte) (string, error) {
+	out, subs := Preprocess(in, func(src []byte, w int) (string, error) {
 		return "\x1bP;X\x1b\\", nil
-	})
+	}, 0)
 	if len(subs) != 1 {
 		t.Errorf("identical sources should produce one substitution entry, got %d", len(subs))
 	}
@@ -179,9 +179,9 @@ func TestPreprocess_IdenticalBlocksDedupe(t *testing.T) {
 
 func TestPreprocess_RenderError(t *testing.T) {
 	in := "```mermaid\nbad\n```\n"
-	out, subs := Preprocess(in, func(src []byte) (string, error) {
+	out, subs := Preprocess(in, func(src []byte, w int) (string, error) {
 		return "", errors.New("kaboom")
-	})
+	}, 0)
 	if len(subs) != 0 {
 		t.Errorf("error path should not register substitutions, got %d", len(subs))
 	}
@@ -195,7 +195,7 @@ func TestPreprocess_RenderError(t *testing.T) {
 
 func TestPreprocess_UnterminatedBlock(t *testing.T) {
 	in := "```mermaid\nA-->B\n"
-	out, subs := Preprocess(in, failRenderer(t))
+	out, subs := Preprocess(in, failRenderer(t), 0)
 	if len(subs) != 0 {
 		t.Errorf("unterminated block should not be rendered, got %d subs", len(subs))
 	}
@@ -206,9 +206,9 @@ func TestPreprocess_UnterminatedBlock(t *testing.T) {
 
 func TestPreprocess_FourBackticks(t *testing.T) {
 	in := "````mermaid\nflowchart LR; A-->B\n````\n"
-	out, subs := Preprocess(in, func(src []byte) (string, error) {
+	out, subs := Preprocess(in, func(src []byte, w int) (string, error) {
 		return "\x1bPSIXEL\x1b\\", nil
-	})
+	}, 0)
 	if len(subs) != 1 {
 		t.Errorf("4-backtick fence should render, got %d subs", len(subs))
 	}
@@ -219,7 +219,7 @@ func TestPreprocess_FourBackticks(t *testing.T) {
 
 func TestPreprocess_NotMermaid(t *testing.T) {
 	in := "```go\nfunc main() {}\n```\n"
-	out, subs := Preprocess(in, failRenderer(t))
+	out, subs := Preprocess(in, failRenderer(t), 0)
 	if len(subs) != 0 {
 		t.Errorf("non-mermaid fence should be untouched, got %d subs", len(subs))
 	}
@@ -228,13 +228,25 @@ func TestPreprocess_NotMermaid(t *testing.T) {
 	}
 }
 
+func TestPreprocess_WidthForwardedToRenderer(t *testing.T) {
+	in := "```mermaid\nflowchart LR; A-->B\n```\n"
+	var gotWidth int
+	Preprocess(in, func(src []byte, w int) (string, error) {
+		gotWidth = w
+		return "\x1bPSIXEL\x1b\\", nil
+	}, 1234)
+	if gotWidth != 1234 {
+		t.Errorf("Preprocess should forward width to renderer; got %d, want 1234", gotWidth)
+	}
+}
+
 func TestPostProcess_RoundTrip(t *testing.T) {
 	source := "flowchart LR; A-->B"
 	in := "intro\n\n```mermaid\n" + source + "\n```\n\noutro\n"
 	const fakeSixel = "\x1bP;DUMMY\x1b\\"
-	stage1, subs := Preprocess(in, func(src []byte) (string, error) {
+	stage1, subs := Preprocess(in, func(src []byte, w int) (string, error) {
 		return fakeSixel, nil
-	})
+	}, 0)
 	// Simulate glamour wrapping our placeholder paragraph in ANSI styling.
 	stage2 := strings.ReplaceAll(stage1, placeholderKey(source), "\x1b[38;2;255;0;0m"+placeholderKey(source)+"\x1b[0m")
 	out := PostProcess(stage2, subs)
@@ -258,7 +270,7 @@ func TestPostProcess_NilMap(t *testing.T) {
 // asserting that Preprocess takes the no-op path on inputs with no mermaid
 // blocks.
 func failRenderer(t *testing.T) Renderer {
-	return func(src []byte) (string, error) {
+	return func(src []byte, w int) (string, error) {
 		t.Helper()
 		t.Errorf("renderer should not have been called; source=%q", src)
 		return "", nil
