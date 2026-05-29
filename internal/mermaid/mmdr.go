@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -44,7 +45,12 @@ func Render(source []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), renderTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, bin, "-i", "-", "-e", "png", "-o", tmpPath)
+	args := []string{"-i", "-", "-e", "png", "-o", tmpPath}
+	if themeFlag := themeArg(); themeFlag != "" {
+		args = append(args, "-c", themeFlag)
+	}
+
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stdin = bytes.NewReader(source)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -66,4 +72,34 @@ func Render(source []byte) ([]byte, error) {
 		return nil, fmt.Errorf("mermaid: mmdr did not produce a valid PNG (%d bytes)", len(png))
 	}
 	return png, nil
+}
+
+// themeArg returns the path to a Mermaid config JSON to pass to mmdr via -c,
+// or an empty string to render with mmdr's built-in defaults.
+//
+// Selection (case-insensitive, env: MOONPOOL_MERMAID_THEME):
+//   - "" (unset) or "dark"   → embedded dark theme matching moonpool's UI
+//   - "light" or "none"      → mmdr default (no -c flag)
+//   - <path to a .json file> → custom user-supplied theme
+//
+// If the embedded theme cannot be extracted, falls back to no -c flag so
+// rendering still succeeds (just with default mmdr colors).
+func themeArg() string {
+	choice := strings.ToLower(strings.TrimSpace(os.Getenv("MOONPOOL_MERMAID_THEME")))
+	switch choice {
+	case "", "dark":
+		path, err := darkThemePath()
+		if err != nil {
+			return ""
+		}
+		return path
+	case "light", "none", "off":
+		return ""
+	default:
+		// Treat as a file path. If it doesn't exist, fall back silently.
+		if _, err := os.Stat(choice); err == nil {
+			return choice
+		}
+		return ""
+	}
 }
