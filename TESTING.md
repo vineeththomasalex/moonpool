@@ -104,11 +104,14 @@ Each test renders a fixture through glamour (dark style, 80-char width) and asse
 | `TestParseSixelMode` / `TestSixelMode_Enabled` | CLI flag parsing and gating |
 | `TestVersionAtLeast` | Windows Terminal version comparison |
 | `TestPreprocess_*` | mermaid block extraction: none, one, multiple, identical dedupe, unterminated, 4-backtick fence, non-mermaid fence, render error fallback |
+| `TestPreprocess_WidthForwardedToRenderer` | `Preprocess` threads `widthPx` argument through to the `Renderer` callback |
 | `TestPostProcess_*` | placeholder substitution including ANSI-wrapped placeholders |
 | `TestRender_FlowchartProducesPNG` | embedded mmdr.exe extraction + subprocess + valid PNG output |
 | `TestEncodePNGToSixel` | go-sixel encoding produces a DCS-wrapped escape sequence |
 | `TestDefaultRenderer_EndToEnd` | full mermaid -> Sixel pipeline in one call |
 | `TestBinaryPath_ExtractsAndIsExecutable` | embedded binary is extracted to user cache dir |
+| `TestTargetWidthPx_*` (`size_test.go`) | cell-aligned width: defaults, min/max clamping, env-var overrides (`MOONPOOL_MERMAID_CELL_PX`, `_MAX_PX`) |
+| `TestSnap` (`size_test.go`) | width snapping to cell boundaries |
 | `TestRenderMermaid` (`render_test.go`) | end-to-end fixture: 3 Sixel sequences emitted, raw source not leaked |
 | `TestRenderMermaidFallback_NeverMode` (`render_test.go`) | --sixel=never path preserves source as fenced code block |
 

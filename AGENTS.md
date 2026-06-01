@@ -76,13 +76,17 @@ moonpool/
 │   ├── links/               # OSC 8 hyperlink post-processor
 │   ├── mermaid/             # Mermaid block renderer (embeds mmdr.exe + go-sixel)
 │   │   ├── bin/mmdr.exe     # Embedded Rust mermaid renderer (MIT)
-│   │   ├── embed_windows.go # //go:embed + cache extraction
+│   │   ├── themes/dark.json # Embedded dark theme themeVariables (default)
+│   │   ├── embed_windows.go # //go:embed + cache extraction (mmdr.exe + dark.json)
 │   │   ├── embed_other.go   # Stub for non-Windows builds
-│   │   ├── mmdr.go          # Subprocess wrapper -> PNG bytes
+│   │   ├── mmdr.go          # Subprocess wrapper -> PNG bytes (+ theme + resize + cache)
 │   │   ├── sixel.go         # PNG -> Sixel escape sequence
-│   │   ├── preprocess.go    # Extract ```mermaid blocks -> placeholders
+│   │   ├── preprocess.go    # Extract ```mermaid blocks -> placeholders (threads widthPx)
 │   │   ├── postprocess.go   # Splice Sixel back into glamour output
-│   │   └── detect.go        # Terminal capability + --sixel mode
+│   │   ├── detect.go        # Terminal capability + --sixel mode
+│   │   ├── size.go          # TargetWidthPx(cols) — cell-aligned width with env overrides
+│   │   ├── resize.go        # CatmullRom client-side PNG resample (mmdr ignores -w)
+│   │   └── cache.go         # Disk PNG cache keyed by sha(source+width+theme)
 │   ├── moonpoolstyle/       # Custom heading style (colors, underlines)
 │   └── screencap/           # Win32 window screenshot capture (Windows only)
 │       └── screencap_windows.go

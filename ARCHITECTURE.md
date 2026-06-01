@@ -184,12 +184,15 @@ The whole loop is single-threaded today; a future optimisation would be to fan o
 
 ## Mermaid Subsystem
 
-This is the new code that justifies the fork. The subsystem owns four jobs:
+This is the new code that justifies the fork. The subsystem owns seven jobs:
 
 1. **Capability detection** — am I running in a Sixel-capable terminal?
-2. **Binary management** — extract the embedded `mmdr.exe` once, reuse forever.
-3. **Rendering** — pipe a single mermaid block through `mmdr` and capture the PNG.
-4. **Splicing** — keep the rendered image lined up with the markdown structure.
+2. **Binary management** — extract the embedded `mmdr.exe` and `dark.json` once, reuse forever.
+3. **Theming** — pass a Mermaid `themeVariables` config to mmdr so diagrams match moonpool's palette.
+4. **Sizing** — pick a cell-aligned target width from the current terminal columns.
+5. **Rendering** — pipe a single mermaid block through `mmdr`, capture the PNG, and resample to the target width.
+6. **Caching** — SHA-key (source + width + theme + mmdr version) → on-disk PNG so warm renders are ~25× faster.
+7. **Splicing** — keep the rendered image lined up with the markdown structure.
 
 ### Capability detection
 
@@ -208,6 +211,38 @@ On first render, the embedded `mmdr.exe` is written to:
 `%LOCALAPPDATA%\moonpool\mmdr-v0.2.2-<sha12>.exe`
 
 The SHA prefix lets us version safely: a future moonpool release with a newer `mmdr` won't collide, and rolling back is just a directory cleanup. If the cached file already exists and its SHA matches, we skip the write — useful when launching moonpool dozens of times per minute (e.g. in `watch` mode).
+
+The embedded `themes/dark.json` is extracted with the same scheme alongside `mmdr.exe` and is passed to mmdr via `-c` on each render.
+
+### Theming
+
+Mermaid's default palette is built for light terminals. Moonpool ships a **dark** themeVariables block (`internal/mermaid/themes/dark.json`) covering flowchart/sequence/class/state diagrams (generic `primaryColor` does NOT propagate to sequence actors — we set `actorBkg`, `signalColor`, `noteBkgColor`, etc. explicitly).
+
+The theme is selected via `MOONPOOL_MERMAID_THEME` (case-insensitive):
+
+| Value | Behavior |
+|:------|:---------|
+| *(unset)* / `dark` | Use the bundled dark theme (default) |
+| `light` / `none` / `default` | Pass no `-c` — mmdr's stock palette |
+| *path to a `.json` file* | Use the user's own Mermaid config |
+
+User overrides inside the diagram source — `%%{init: {'themeVariables': {...}}}%%`, `style NodeId fill:#...`, and `classDef` — still take precedence per-variable, so the dark default never blocks a doc author from picking a specific accent color.
+
+### Sizing — auto-fit to the terminal
+
+`mmdr -w` is silently ignored for PNG output (it always emits at the natural SVG dimensions), so width handling is done client-side:
+
+1. `TargetWidthPx(cols)` maps the current terminal column count to a pixel width using a cell-width estimate (default 10 px, override with `MOONPOOL_MERMAID_CELL_PX`).
+2. The result is clamped: `min 400 px`, `max 1600 px` (override with `MOONPOOL_MERMAID_MAX_PX`).
+3. After mmdr returns the PNG, `resizePNGIfWider` uses `golang.org/x/image/draw.CatmullRom` to resample down to the target. Aspect ratio is preserved; if the natural width is already ≤ target, the PNG is returned untouched.
+
+The TUI delivers resize awareness for free: Bubble Tea fires `WindowSizeMsg` on every pane resize → glow's `glamourRender()` re-runs → `Preprocess` is called again with the new `width` → the cache (keyed on width) makes the second visit near-instant.
+
+### Caching
+
+`%LOCALAPPDATA%\moonpool\mermaid-cache\<sha256>.png` (from `os.UserCacheDir()/moonpool/mermaid-cache`). The key is `sha256(source + widthPx + themePath + mmdrVersion)`; any of those changing produces a fresh entry. Writes go through a temp-file + rename for atomicity, and all cache errors are swallowed silently — a corrupt cache should never break rendering. There is no eviction policy today (entries are tiny PNGs).
+
+Measured cold path ~228 ms; warm path ~9 ms (26× speedup) on the ARCHITECTURE.md smoke test.
 
 ### Rendering states
 
@@ -281,6 +316,14 @@ Every flag, mapped to where it lives:
 | `-l, --local` | `false` | `main.go` | Filesystem browser for stash |
 | `-r, --remote` | `false` | `main.go` | Allow `https://` arguments |
 
+Environment overrides (mermaid subsystem only):
+
+| Env var | Default | Purpose |
+|:--------|:--------|:--------|
+| `MOONPOOL_MERMAID_THEME` | `dark` | `dark` / `light` / `none` / `default` / path to `-c` JSON |
+| `MOONPOOL_MERMAID_CELL_PX` | `10` | Estimated terminal cell width in pixels |
+| `MOONPOOL_MERMAID_MAX_PX` | `1600` | Upper bound on PNG render width |
+
 > [!TIP]
 > Flags are sticky per invocation only — there's no config file by design. If you want repeatable defaults, alias `moonpool` in your shell profile.
 
@@ -293,8 +336,16 @@ The "next-up" list, roughly in priority order:
 1. **Linux/macOS mermaid support** — bundle platform-specific `mmdr` binaries.
 2. **Concurrent diagram rendering** — fan out across goroutines; today it's serial.
 3. **Kitty graphics protocol** — alternative to Sixel for terminals that prefer it.
-4. **Diagram caching** — content-addressed PNG cache keyed by source hash.
-5. **In-pager re-render on resize** — currently the TUI doesn't reflow Sixel on width change.
+4. **Light theme variant** — pair with terminal background detection.
+5. **CSI 14t cell-size query** — replace the 10 px/cell estimate with a real measurement (must run before bubbletea grabs stdin).
+6. **Cache eviction policy** — today the mermaid PNG cache grows unbounded (entries are small; not yet a problem).
+
+Recently shipped:
+
+- ✅ Diagram caching — content-addressed PNG cache keyed by source + width + theme.
+- ✅ In-pager re-render on resize — TUI re-runs Preprocess on every `WindowSizeMsg`; cache makes it cheap.
+- ✅ Dark theme by default with per-variable user override support.
+- ✅ Auto-fit to terminal width with cell-aligned PNG sizing.
 
 Got an idea? File an issue or open a PR. Useful reading material before contributing:
 
