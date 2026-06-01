@@ -344,18 +344,41 @@ A `.mdp` file is a strict markdown subset, so every deck doubles as a regular do
 
 | File | Responsibility |
 |------|----------------|
-| `parse.go` | Fence-aware page splitter; strips frontmatter; extracts page titles. Stdlib only. |
-| `model.go` | Bubble Tea `Model` with `viewport.Model`, key bindings, footer renderer. |
+| `parse.go` | Fence-aware page splitter; strips frontmatter; extracts page titles; `StripTitleHeading` helper. Stdlib only. |
+| `model.go` | Bubble Tea `Model`: ASCII-art title (`go-figure`), centred layout, viewport body, separators, footer. |
 | `present.go` | `Run(slides, filename, renderer)` — alt-screen entry point. |
-| `parse_test.go` | 15 cases: empty / single / multi / fence-ignored / tilde-fence / frontmatter / leading-HR / heading-levels / loose-HR forms. |
+| `parse_test.go` | 22 cases: page splitting + frontmatter + heading stripping. |
 
 ### Renderer injection
 
 ```go
-type Renderer func(slide Slide, termWidth int) (string, error)
+type Renderer func(body string, termWidth int) (string, error)
 ```
 
-`main.runPresent` builds a renderer closure that runs the same pipeline as `executeCLI` (alerts → highlight → typography → mermaid preprocess → images preprocess → glamour → OSC 8 → mermaid postprocess → images postprocess). The renderer is invoked on demand per slide and re-runs on resize, so word-wrap always re-fits to the current terminal width without retaining mutable renderer state in the model.
+The presenter handles the title separately (as ASCII art) — the renderer receives the slide body with the title heading already stripped via `StripTitleHeading`, so glamour doesn't double-render it. `main.runPresent` builds a closure that runs the same pipeline as `executeCLI` (alerts → highlight → typography → mermaid preprocess → images preprocess → glamour → OSC 8 → mermaid postprocess → images postprocess). The renderer is invoked on demand per slide and re-runs on resize, so word-wrap always re-fits to the current terminal width without retaining mutable renderer state in the model.
+
+### Layout
+
+Each frame is composed top-to-bottom with `lipgloss.JoinVertical`:
+
+```
+┌─ ASCII-art title  (`go-figure` "small" font, centred, purple bold)
+├─ ─────────────── separator
+├─ body            (viewport, scrollable, 2-col padding)
+├─ ─────────────── separator
+└─ footer          (page count · filename · nav hint)
+```
+
+Every region's width and height is enforced with `lipgloss.NewStyle().Width(W).Height(H).MaxHeight(H)` so each frame occupies *exactly* (terminal-height) rows. This matters because bubbletea's diff renderer leaves stale content in any row a new frame doesn't touch — without fixed dimensions, navigating between slides leaves ghost footers and orphaned mermaid pixels behind.
+
+If the title is too wide for the terminal in `small` font, the presenter falls back to lipgloss-styled bold text. Below 60 cols (very narrow window) it skips ASCII art entirely.
+
+### Sixel + diff-renderer interaction
+
+Sixel pixels live below bubbletea's cell-grid abstraction — the renderer can't track them. Two consequences:
+
+1. **Frame-to-frame ghosting**: previous slide's mermaid/image pixels stay on screen because no cell got "dirty" to trigger a repaint. Fix: every navigation returns `tea.ClearScreen`, forcing a `\x1b[2J` before the next render.
+2. **Footer drift**: a single Sixel sequence costs 1 text line but consumes ~20 visual rows, pushing footer placement off and leaving multiple footer copies after navigation. Fix: the fixed-dimension layout above + `tea.ClearScreen` together ensure every frame fully owns the screen.
 
 ### TTY fallback
 
@@ -370,7 +393,7 @@ type Renderer func(slide Slide, termWidth int) (string, error)
 | `1`–`9` | Jump to slide N |
 | `g` `Home` | First slide |
 | `G` `End` | Last slide |
-| `r` | Re-render current slide (force refresh) |
+| `r` | Re-render current slide (force refresh + clear screen) |
 | `q` `Esc` `Ctrl+C` | Quit |
 
 ---

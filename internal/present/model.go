@@ -7,17 +7,20 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	figure "github.com/common-nighthawk/go-figure"
 )
 
-// Renderer takes a Slide and the available terminal width, returns the
-// rendered ANSI-coloured string ready for display. Callers typically wrap
-// glamour + mermaid/images preprocessors here.
-type Renderer func(slide Slide, termWidth int) (string, error)
+// Renderer takes a slide body (with the title heading already stripped) and
+// the available width, and returns the rendered ANSI-coloured string. Callers
+// typically wrap glamour + mermaid/images preprocessors here. The presenter
+// renders the title separately as ASCII art, so the renderer must NOT also
+// render the title — see StripTitleHeading in this package.
+type Renderer func(body string, termWidth int) (string, error)
 
 // Model is the Bubble Tea model for presentation mode.
 type Model struct {
 	slides   []Slide
-	current  int // 0-based
+	current  int
 	width    int
 	height   int
 	filename string
@@ -29,11 +32,7 @@ type Model struct {
 
 // NewModel constructs a present.Model.
 func NewModel(slides []Slide, filename string, render Renderer) Model {
-	return Model{
-		slides:   slides,
-		filename: filename,
-		render:   render,
-	}
+	return Model{slides: slides, filename: filename, render: render}
 }
 
 // Init implements tea.Model.
@@ -45,47 +44,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		footerH := 1
-		bodyH := msg.Height - footerH
-		if bodyH < 1 {
-			bodyH = 1
-		}
+		m.resizeViewport()
 		if !m.ready {
-			m.viewport = viewport.New(msg.Width, bodyH)
 			m.ready = true
-		} else {
-			m.viewport.Width = msg.Width
-			m.viewport.Height = bodyH
 		}
 		m.renderCurrent()
-		return m, nil
+		return m, tea.ClearScreen
 
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "esc", "ctrl+c":
 			return m, tea.Quit
 		case "right", "l", "n", " ", "pgdown", "pagedown":
-			next, cmd := m.goTo(m.current + 1)
-			return next, cmd
+			return m.goTo(m.current + 1)
 		case "left", "h", "p", "b", "pgup", "pageup":
-			next, cmd := m.goTo(m.current - 1)
-			return next, cmd
+			return m.goTo(m.current - 1)
 		case "home", "g":
-			next, cmd := m.goTo(0)
-			return next, cmd
+			return m.goTo(0)
 		case "end", "G":
-			next, cmd := m.goTo(len(m.slides) - 1)
-			return next, cmd
+			return m.goTo(len(m.slides) - 1)
 		case "r":
 			m.renderCurrent()
-			return m, nil
+			return m, tea.ClearScreen
 		}
-		// Numeric jumps 1..9 (10+ requires outline view in Phase 3).
 		if len(msg.String()) == 1 {
 			c := msg.String()[0]
 			if c >= '1' && c <= '9' {
-				next, cmd := m.goTo(int(c - '1'))
-				return next, cmd
+				return m.goTo(int(c - '1'))
 			}
 		}
 	}
@@ -95,14 +80,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// resizeViewport recalculates body height based on the title ASCII art for the
+// current slide. Title height varies per slide (some have none) so the body
+// region shrinks/grows accordingly. Called on resize and on every navigation.
+func (m *Model) resizeViewport() {
+	if m.width == 0 || m.height == 0 {
+		return
+	}
+	bodyH := m.bodyHeight()
+	if !m.ready {
+		m.viewport = viewport.New(m.width, bodyH)
+	} else {
+		m.viewport.Width = m.width
+		m.viewport.Height = bodyH
+	}
+}
+
 func (m *Model) renderCurrent() {
 	if !m.ready || len(m.slides) == 0 {
 		return
 	}
-	out, err := m.render(m.slides[m.current], m.width)
+	m.resizeViewport()
+	body := StripTitleHeading(m.slides[m.current].Body)
+	wrapW := m.width - 4
+	if wrapW < 20 {
+		wrapW = m.width
+	}
+	out, err := m.render(body, wrapW)
 	if err != nil {
 		m.err = err.Error()
-		m.viewport.SetContent(lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render(
+		m.viewport.SetContent(errorStyle.Render(
 			fmt.Sprintf("render error on slide %d: %v", m.current+1, err)))
 		return
 	}
@@ -111,6 +118,11 @@ func (m *Model) renderCurrent() {
 	m.viewport.GotoTop()
 }
 
+// goTo navigates to slide index i and returns a tea.ClearScreen cmd so the
+// terminal framebuffer is wiped before the next frame. This is essential when
+// the previous slide contained Sixel graphics — the bubbletea renderer can't
+// track Sixel pixels (they live below the cell grid) so without an explicit
+// clear, previous mermaid/image content ghosts onto the new slide.
 func (m Model) goTo(i int) (Model, tea.Cmd) {
 	if i < 0 {
 		i = 0
@@ -123,42 +135,144 @@ func (m Model) goTo(i int) (Model, tea.Cmd) {
 	}
 	m.current = i
 	m.renderCurrent()
-	return m, nil
+	return m, tea.ClearScreen
 }
 
-// View implements tea.Model.
-func (m Model) View() string {
-	if !m.ready {
-		return ""
-	}
-	return m.viewport.View() + "\n" + m.footer()
-}
+// ---------- Layout ---------------------------------------------------------
 
 var (
-	footerPageStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("63"))
-	footerNameStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	footerHintStyle = lipgloss.NewStyle().Faint(true).Foreground(lipgloss.Color("242"))
+	titleColor   = lipgloss.Color("63")  // bright purple
+	accentColor  = lipgloss.Color("62")  // muted purple
+	mutedColor   = lipgloss.Color("242") // grey
+	subtleColor  = lipgloss.Color("245") // light grey
+	dangerColor  = lipgloss.Color("196") // red
+	pageNumColor = lipgloss.Color("214") // amber
+
+	titleArtStyle  = lipgloss.NewStyle().Foreground(titleColor).Bold(true)
+	titlePlainStyle = lipgloss.NewStyle().Foreground(titleColor).Bold(true)
+	sepStyle       = lipgloss.NewStyle().Foreground(accentColor).Faint(true)
+	footerPageStyle = lipgloss.NewStyle().Bold(true).Foreground(pageNumColor)
+	footerNameStyle = lipgloss.NewStyle().Foreground(subtleColor)
+	footerHintStyle = lipgloss.NewStyle().Faint(true).Foreground(mutedColor)
+	errorStyle      = lipgloss.NewStyle().Foreground(dangerColor)
+	bodyStyle       = lipgloss.NewStyle().Padding(0, 2)
 )
+
+// View implements tea.Model. Composes a fixed-size frame:
+//
+//	[blank padding row]
+//	[ASCII-art title — centred horizontally]
+//	[separator]
+//	[body — left-padded, scrolls inside the viewport]
+//	[separator]
+//	[footer — page count + filename + nav hint]
+//
+// Using lipgloss to enforce exact width/height on every region prevents the
+// "footer duplication" bug — bubbletea's diff renderer needs each frame to
+// occupy exactly (height) rows or stale content from the previous frame
+// remains visible below.
+func (m Model) View() string {
+	if !m.ready || m.width == 0 || m.height == 0 {
+		return ""
+	}
+
+	titleArt := m.titleArt()
+	sep := sepStyle.Render(strings.Repeat("─", m.width))
+	footer := m.footer()
+
+	bodyH := m.bodyHeight()
+	body := bodyStyle.
+		Width(m.width).
+		Height(bodyH).
+		MaxHeight(bodyH).
+		Render(m.viewport.View())
+
+	parts := []string{}
+	if titleArt != "" {
+		parts = append(parts, titleArt, sep)
+	}
+	parts = append(parts, body, sep, footer)
+
+	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+}
+
+// titleRegionHeight returns the number of rows the current slide's title
+// section consumes (ASCII art height + 1 separator). 0 if no title.
+func (m Model) titleRegionHeight() int {
+	art := m.titleArt()
+	if art == "" {
+		return 0
+	}
+	return lipgloss.Height(art) + 1 // art + separator
+}
+
+// bodyHeight returns the number of rows available for body content given the
+// current title art height + fixed footer/separator overhead.
+func (m Model) bodyHeight() int {
+	overhead := m.titleRegionHeight() + 2 // separator above footer + footer line
+	h := m.height - overhead
+	if h < 1 {
+		h = 1
+	}
+	return h
+}
+
+// titleArt renders the current slide's title as ASCII art (centred), with a
+// graceful fallback to lipgloss-styled bold text when the terminal is too
+// narrow or the title is too long for the chosen figlet font.
+func (m Model) titleArt() string {
+	if len(m.slides) == 0 {
+		return ""
+	}
+	title := strings.TrimSpace(m.slides[m.current].Title)
+	if title == "" {
+		return ""
+	}
+
+	// Below ~60 cols, ASCII art tends to wrap awkwardly. Drop to plain.
+	if m.width < 60 {
+		return lipgloss.NewStyle().
+			Width(m.width).
+			Align(lipgloss.Center).
+			Render(titlePlainStyle.Render(title))
+	}
+
+	fig := figure.NewFigure(title, "small", true)
+	art := fig.String()
+	art = strings.TrimRight(art, "\n")
+	if lipgloss.Width(art) > m.width-4 {
+		return lipgloss.NewStyle().
+			Width(m.width).
+			Align(lipgloss.Center).
+			Render(titlePlainStyle.Render(title))
+	}
+	return lipgloss.NewStyle().
+		Width(m.width).
+		Align(lipgloss.Center).
+		Render(titleArtStyle.Render(art))
+}
 
 func (m Model) footer() string {
 	if m.width == 0 {
 		return ""
 	}
 	total := len(m.slides)
-	page := fmt.Sprintf("%d / %d", m.current+1, total)
+	page := fmt.Sprintf(" %d / %d ", m.current+1, total)
 	fn := m.filename
 	if fn == "" {
 		fn = "(stdin)"
 	}
-	hint := "← → nav  ·  1-9 jump  ·  g/G first/last  ·  q quit"
+	hint := "← → nav  ·  1-9 jump  ·  g/G first/last  ·  q quit "
 
-	left := footerPageStyle.Render(page) + "  " + footerNameStyle.Render(fn)
+	left := footerPageStyle.Render(page) + footerNameStyle.Render(" "+fn)
 	right := footerHintStyle.Render(hint)
 
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
-		// Terminal too narrow for the hint — drop it.
-		return left
+		// Terminal too narrow for the hint — drop it but pad to width so
+		// bubbletea's diff renderer doesn't leave stale content in trailing
+		// cells of the row.
+		return lipgloss.NewStyle().Width(m.width).Render(left)
 	}
 	return left + strings.Repeat(" ", gap) + right
 }

@@ -419,10 +419,10 @@ func runPresent(path, content string, widthChanged bool) error {
 
 	isCode := false
 
-	renderer := func(slide mdpresent.Slide, termWidth int) (string, error) {
+	renderer := func(body string, termWidth int) (string, error) {
 		wrapW := int(width) //nolint:gosec
 		if !widthChanged && termWidth > 0 {
-			wrapW = termWidth - 4
+			wrapW = termWidth
 		}
 		if wrapW < 20 {
 			wrapW = 20
@@ -438,7 +438,6 @@ func runPresent(path, content string, widthChanged bool) error {
 			return "", err
 		}
 
-		body := slide.Body
 		body = alerts.Process(body)
 		body = highlight.Process(body)
 		body = typography.Process(body)

@@ -97,7 +97,7 @@ Knobs:
 
 ## Slide-deck presentation (`.mdp`)
 
-`.mdp` files are markdown files structured as a slide deck — every `---` thematic break starts a new slide, and the first heading on a slide becomes its title. Moonpool renders them as a paged, navigable presentation with one slide at a time on screen.
+`.mdp` files are markdown files structured as a slide deck — every `---` thematic break starts a new slide, and the first heading on a slide becomes its title. Moonpool renders them as a paged, navigable presentation with one slide at a time on screen: **ASCII-art title** at the top (rendered via [`go-figure`](https://github.com/common-nighthawk/go-figure)), scrollable body, status footer at the bottom.
 
 ```bash
 moonpool deck.mdp        # auto-detected by extension
@@ -108,6 +108,7 @@ moonpool -P any.md       # force present mode on any markdown file
 - Optional YAML frontmatter at the top is stripped from the deck (not a page break).
 - Mermaid diagrams and local images render inside slides exactly like in regular markdown.
 - Navigation: `→ space n PgDn` next · `← b p PgUp` prev · `1`–`9` jump to slide · `g/G` first/last · `r` re-render · `q/Esc` quit.
+- Long titles auto-fall-back to bold lipgloss text when the ASCII art won't fit; narrow terminals (< 60 cols) skip ASCII art entirely.
 - Falls back to regular pipeline when stdout isn't a TTY (piping stays grep-friendly).
 
 **Want to turn an existing doc into a deck?** Ask Copilot — the `create-mdp` brain skill writes a lean 3–7-slide `.mdp` from a long markdown source.

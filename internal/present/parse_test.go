@@ -185,3 +185,26 @@ func titlesOf(s []Slide) []string {
 	}
 	return out
 }
+
+func TestStripTitleHeading(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"plain heading + body", "# Title\n\nbody line 1\nbody line 2", "body line 1\nbody line 2"},
+		{"heading with no blank line", "## Heading\nbody", "body"},
+		{"heading at any level", "###### h6\n\nbody", "body"},
+		{"leading blank lines before heading", "\n\n# Title\n\nbody", "body"},
+		{"no heading - body unchanged", "just body text\nmore text", "just body text\nmore text"},
+		{"only a heading - returns empty", "# Title", ""},
+		{"heading followed by multiple blanks", "# Title\n\n\n\nbody", "body"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := StripTitleHeading(tc.in); got != tc.want {
+				t.Fatalf("StripTitleHeading(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}

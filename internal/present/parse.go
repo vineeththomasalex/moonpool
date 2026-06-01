@@ -94,6 +94,29 @@ func Parse(md string) []Slide {
 	return slides
 }
 
+// StripTitleHeading removes the first ATX heading line from the body so the
+// caller can render the title separately (e.g. as ASCII art) without
+// duplicating it inside the rendered markdown. Any blank lines immediately
+// following the stripped heading are also removed. If the body has no
+// leading heading, it is returned unchanged.
+func StripTitleHeading(body string) string {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if !headingRE.MatchString(line) {
+			return body
+		}
+		rest := lines[i+1:]
+		for len(rest) > 0 && strings.TrimSpace(rest[0]) == "" {
+			rest = rest[1:]
+		}
+		return strings.Join(rest, "\n")
+	}
+	return ""
+}
+
 // extractTitle returns the text of the first ATX heading on the slide,
 // scanning past blank lines but stopping at the first content line. Returns
 // empty string if the first non-blank line is not a heading.
