@@ -1,4 +1,4 @@
-// Package main provides the entry point for the Glow CLI application.
+// Package main provides the entry point for the moonpool CLI application.
 package main
 
 import (
@@ -18,12 +18,13 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/glow/v2/internal/alerts"
-	"github.com/charmbracelet/glow/v2/internal/highlight"
-	"github.com/charmbracelet/glow/v2/internal/links"
-	"github.com/charmbracelet/glow/v2/internal/typography"
-	"github.com/charmbracelet/glow/v2/ui"
-	"github.com/charmbracelet/glow/v2/utils"
+	"github.com/vineeththomasalex/moonpool/v2/internal/alerts"
+	"github.com/vineeththomasalex/moonpool/v2/internal/highlight"
+	"github.com/vineeththomasalex/moonpool/v2/internal/links"
+	"github.com/vineeththomasalex/moonpool/v2/internal/mermaid"
+	"github.com/vineeththomasalex/moonpool/v2/internal/typography"
+	"github.com/vineeththomasalex/moonpool/v2/ui"
+	"github.com/vineeththomasalex/moonpool/v2/utils"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/log"
 	gap "github.com/muesli/go-app-paths"
@@ -48,9 +49,10 @@ var (
 	showLineNumbers  bool
 	preserveNewLines bool
 	mouse            bool
+	sixelMode        string
 
 	rootCmd = &cobra.Command{
-		Use:   "glow [SOURCE|DIR]",
+		Use:   "moonpool [SOURCE|DIR]",
 		Short: "Render markdown on the CLI, with pizzazz!",
 		Long: paragraph(
 			fmt.Sprintf("\nRender markdown on the CLI, %s!", keyword("with pizzazz")),
@@ -244,7 +246,7 @@ func execute(cmd *cobra.Command, args []string) error {
 	// TUI with possible dir argument
 	case 1:
 		// Validate that the argument is a directory. If it's not treat it as
-		// an argument to the non-TUI version of Glow (via fallthrough).
+		// an argument to the non-TUI version of moonpool (via fallthrough).
 		info, err := os.Stat(args[0])
 		if err == nil && info.IsDir() {
 			p, err := filepath.Abs(args[0])
@@ -316,6 +318,11 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		content = typography.Process(content)
 	}
 
+	var mermaidSubs map[string]string
+	if !isCode && mermaid.ParseSixelMode(sixelMode).Enabled() {
+		content, mermaidSubs = mermaid.Preprocess(content, nil, mermaid.TargetWidthPx(int(width)))
+	}
+
 	out, err := r.Render(content)
 	if err != nil {
 		return fmt.Errorf("unable to render markdown: %w", err)
@@ -323,6 +330,9 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 
 	// Post-process: add OSC 8 clickable hyperlinks
 	out = links.AddOSC8Links(out)
+
+	// Post-process: splice rendered mermaid diagrams back in
+	out = mermaid.PostProcess(out, mermaidSubs)
 
 	// display
 	switch {
@@ -409,7 +419,7 @@ func init() {
 	rootCmd.Version = Version
 	rootCmd.InitDefaultCompletionCmd()
 
-	// "Glow Classic" cli arguments
+	// "moonpool classic" cli arguments (inherited from upstream glow)
 	rootCmd.PersistentFlags().StringVar(&configFile, "config", "", fmt.Sprintf("config file (default %s)", viper.GetViper().ConfigFileUsed()))
 	rootCmd.Flags().BoolVarP(&pager, "pager", "p", false, "display with pager")
 	rootCmd.Flags().BoolVarP(&tui, "tui", "t", false, "display with tui")
@@ -420,6 +430,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", false, "enable mouse wheel (TUI-mode only)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
+	rootCmd.Flags().StringVar(&sixelMode, "sixel", "auto", "render mermaid diagrams inline via Sixel (auto|always|never)")
 
 	// Config bindings
 	_ = viper.BindPFlag("pager", rootCmd.Flags().Lookup("pager"))
@@ -440,7 +451,7 @@ func init() {
 }
 
 func tryLoadConfigFromDefaultPlaces() {
-	scope := gap.NewScope(gap.User, "glow")
+	scope := gap.NewScope(gap.User, "moonpool")
 	dirs, err := scope.ConfigDirs()
 	if err != nil {
 		fmt.Println("Could not load find configuration directory.")
@@ -448,10 +459,10 @@ func tryLoadConfigFromDefaultPlaces() {
 	}
 
 	if c := os.Getenv("XDG_CONFIG_HOME"); c != "" {
-		dirs = append([]string{filepath.Join(c, "glow")}, dirs...)
+		dirs = append([]string{filepath.Join(c, "moonpool")}, dirs...)
 	}
 
-	if c := os.Getenv("GLOW_CONFIG_HOME"); c != "" {
+	if c := os.Getenv("MOONPOOL_CONFIG_HOME"); c != "" {
 		dirs = append([]string{c}, dirs...)
 	}
 
@@ -459,9 +470,9 @@ func tryLoadConfigFromDefaultPlaces() {
 		viper.AddConfigPath(v)
 	}
 
-	viper.SetConfigName("glow")
+	viper.SetConfigName("moonpool")
 	viper.SetConfigType("yaml")
-	viper.SetEnvPrefix("glow")
+	viper.SetEnvPrefix("moonpool")
 	viper.AutomaticEnv()
 
 	if err := viper.ReadInConfig(); err != nil {
@@ -476,7 +487,7 @@ func tryLoadConfigFromDefaultPlaces() {
 	}
 
 	if viper.ConfigFileUsed() == "" {
-		configFile = filepath.Join(dirs[0], "glow.yml")
+		configFile = filepath.Join(dirs[0], "moonpool.yml")
 	}
 	if err := ensureConfigFile(); err != nil {
 		log.Error("Could not create default configuration", "error", err)

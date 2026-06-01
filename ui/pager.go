@@ -11,11 +11,12 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glow/v2/internal/alerts"
-	"github.com/charmbracelet/glow/v2/internal/highlight"
-	"github.com/charmbracelet/glow/v2/internal/links"
-	"github.com/charmbracelet/glow/v2/internal/typography"
-	"github.com/charmbracelet/glow/v2/utils"
+	"github.com/vineeththomasalex/moonpool/v2/internal/alerts"
+	"github.com/vineeththomasalex/moonpool/v2/internal/highlight"
+	"github.com/vineeththomasalex/moonpool/v2/internal/links"
+	"github.com/vineeththomasalex/moonpool/v2/internal/mermaid"
+	"github.com/vineeththomasalex/moonpool/v2/internal/typography"
+	"github.com/vineeththomasalex/moonpool/v2/utils"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/log"
 	"github.com/fsnotify/fsnotify"
@@ -248,7 +249,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 		}
 
-	// Glow has rendered the content
+	// moonpool has rendered the content
 	case contentRenderedMsg:
 		log.Info("content rendered", "state", m.state)
 
@@ -307,7 +308,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	showStatusMessage := m.state == pagerStateStatusMessage
 
 	// Logo
-	logo := glowLogoView()
+	logo := moonpoolLogoView()
 
 	// Scroll percent
 	percent := math.Max(minPercent, math.Min(maxPercent, m.viewport.ScrollPercent()))
@@ -332,6 +333,15 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		note = m.statusMessage
 	} else {
 		note = m.currentDocument.Note
+		// Append a "modified X ago" tail so the user can see live-reload
+		// freshness at a glance. Only when we have a real local file and
+		// a non-zero modtime (URL / stash / virtual docs don't apply).
+		if m.currentDocument.localPath != "" && !m.currentDocument.Modtime.IsZero() {
+			if note != "" {
+				note += " · "
+			}
+			note += "modified " + m.currentDocument.relativeTime()
+		}
 	}
 	note = truncate.StringWithTail(" "+note+" ", uint(max(0, //nolint:gosec
 		m.common.width-
@@ -457,6 +467,11 @@ func glamourRender(m pagerModel, markdown string) (string, error) {
 		markdown = typography.Process(markdown)
 	}
 
+	var mermaidSubs map[string]string
+	if !isCode && mermaid.SixelSupported() {
+		markdown, mermaidSubs = mermaid.Preprocess(markdown, nil, mermaid.TargetWidthPx(width))
+	}
+
 	out, err := r.Render(markdown)
 	if err != nil {
 		return "", fmt.Errorf("error rendering markdown: %w", err)
@@ -464,6 +479,9 @@ func glamourRender(m pagerModel, markdown string) (string, error) {
 
 	// Post-process: add OSC 8 clickable hyperlinks
 	out = links.AddOSC8Links(out)
+
+	// Post-process: splice rendered mermaid diagrams back in
+	out = mermaid.PostProcess(out, mermaidSubs)
 
 	if isCode {
 		out = strings.TrimSpace(out)

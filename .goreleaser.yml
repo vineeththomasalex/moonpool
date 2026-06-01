@@ -1,14 +1,54 @@
-# yaml-language-server: $schema=https://goreleaser.com/static/schema-pro.json
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# moonpool is a hard fork of charmbracelet/glow and no longer uses upstream's
+# release infrastructure (Charm goreleaser meta config, charm.sh brew tap,
+# Charm apt/yum repos). Rewrite this file if/when moonpool publishes its own
+# release pipeline.
 
 version: 2
 
-includes:
-  - from_url:
-      url: charmbracelet/meta/main/goreleaser-glow.yaml
+project_name: moonpool
 
-variables:
-  description: "Render markdown on the CLI, with pizzazz!"
-  github_url: "https://github.com/charmbracelet/glow"
-  maintainer: "Christian Muehlhaeuser <muesli@charm.sh>"
-  brew_commit_author_name: "Christian Muehlhaeuser"
-  brew_commit_author_email: "muesli@charm.sh"
+builds:
+  - id: moonpool
+    main: .
+    binary: moonpool
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.Version={{.Version}} -X main.CommitSHA={{.Commit}}
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_
+      {{- .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else }}{{ .Arch }}{{ end }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  name_template: 'checksums.txt'
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^ci:'
+      - Merge pull request
+      - Merge branch

@@ -691,7 +691,7 @@ func (m stashModel) view() string {
 		} else if m.filterState == filtering {
 			logoOrFilter += m.filterInput.View()
 		} else {
-			logoOrFilter += glowLogoView()
+			logoOrFilter += moonpoolLogoView()
 			if m.showStatusMessage {
 				logoOrFilter += "  " + m.statusMessage.String()
 			}
@@ -747,8 +747,8 @@ func (m stashModel) view() string {
 	return "\n" + indent(s, stashIndent)
 }
 
-func glowLogoView() string {
-	return logoStyle.Render(" Glow ")
+func moonpoolLogoView() string {
+	return logoStyle.Render(" moonpool ")
 }
 
 func (m stashModel) headerView() string {
@@ -861,6 +861,14 @@ func loadLocalMarkdown(md *markdown) tea.Cmd {
 			return errMsg{err}
 		}
 		md.Body = string(data)
+
+		// Refresh the modtime so the status bar shows a fresh "X ago" after
+		// fsnotify-triggered reloads or editor saves. Best effort: a stat
+		// failure shouldn't block reload of the body we just read.
+		if info, err := os.Stat(md.localPath); err == nil {
+			md.Modtime = info.ModTime()
+		}
+
 		return fetchedMarkdownMsg(md)
 	}
 }

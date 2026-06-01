@@ -1,242 +1,110 @@
-# Glow
+# 🌊 moonpool
 
-Render markdown on the CLI, with _pizzazz_!
+> Render markdown — *with inline Mermaid diagrams* — on the command line.
 
-<p align="center">
-    <img src="https://stuff.charm.sh/glow/glow-banner-github.gif" alt="Glow Logo">
-    <a href="https://github.com/charmbracelet/glow/releases"><img src="https://img.shields.io/github/release/charmbracelet/glow.svg" alt="Latest Release"></a>
-    <a href="https://pkg.go.dev/github.com/charmbracelet/glow?tab=doc"><img src="https://godoc.org/github.com/golang/gddo?status.svg" alt="GoDoc"></a>
-    <a href="https://github.com/charmbracelet/glow/actions"><img src="https://github.com/charmbracelet/glow/workflows/build/badge.svg" alt="Build Status"></a>
-    <a href="https://goreportcard.com/report/github.com/charmbracelet/glow"><img src="https://goreportcard.com/badge/charmbracelet/glow" alt="Go ReportCard"></a>
-</p>
+`moonpool` is a terminal markdown renderer purpose-built for **Windows Terminal**, with first-class support for inline **Mermaid diagrams** via the Sixel graphics protocol. It also does everything you'd expect from a TUI markdown viewer: a scrollable pager, OSC 8 clickable links, syntax-highlighted code blocks, themed styles, file browser, and remote URL fetching.
 
-<p align="center">
-    <img src="https://github.com/user-attachments/assets/c2246366-f84b-4847-b431-32a61ca07b74" width="800" alt="Glow UI Demo">
-</p>
-
-## What is it?
-
-Glow is a terminal based markdown reader designed from the ground up to bring
-out the beauty—and power—of the CLI.
-
-Use it to discover markdown files, read documentation directly on the command
-line. Glow will find local markdown files in subdirectories or a local
-Git repository.
-
-## Installation
-
-### Package Manager
-
-```bash
-# macOS or Linux
-brew install glow
+```mermaid
+flowchart LR
+    md[markdown file] --> pre[Preprocess]
+    pre --> mmd[Mermaid → PNG]
+    pre --> glamour[Glamour render]
+    glamour --> post[OSC8 + Sixel splice]
+    mmd --> post
+    post --> term[Windows Terminal]
 ```
 
-```bash
-# macOS (with MacPorts)
-sudo port install glow
-```
+## Install
+
+There are no published binaries yet — build from source:
 
 ```bash
-# Arch Linux (btw)
-pacman -S glow
+git clone https://github.com/vineeththomasalex/moonpool.git
+cd moonpool
+go build -o moonpool .
 ```
+
+Requires Go 1.25+. On Windows you'll want `moonpool.exe`.
+
+## Quick start
 
 ```bash
-# Void Linux
-xbps-install -S glow
+# Pipe-friendly: render to stdout
+moonpool README.md
+
+# Interactive TUI (file watcher + status bar + auto-reload)
+moonpool -t README.md
+
+# Browse the current directory
+moonpool
+
+# Fetch a GitHub README
+moonpool github.com/vineeththomasalex/moonpool
+
+# Render with inline mermaid (Windows Terminal 1.22+, auto-detected)
+moonpool --sixel=auto ARCHITECTURE.md
 ```
 
-```bash
-# Nix shell
-nix-shell -p glow --command glow
-```
+## Common flags
 
-```bash
-# FreeBSD
-pkg install glow
-```
+| Flag | Purpose |
+|------|---------|
+| `-t`, `--tui` | Force the bubbletea TUI (enables fsnotify auto-reload + status bar) |
+| `-w N`, `--width N` | Hard word-wrap at N columns (0 = disabled) |
+| `-s NAME`, `--style NAME` | Built-in theme: `dark`, `light`, `auto`, or path to JSON |
+| `--sixel auto\|always\|never` | Inline mermaid rendering via Sixel (default `auto`) |
+| `-p`, `--pager` | Pipe output through `$PAGER` (CLI mode) |
+| `-l`, `--line-numbers` | Show line numbers (TUI mode) |
+| `-a`, `--all` | Show hidden/ignored files in stash |
+| `-h`, `--help` | Full flag reference |
 
-```bash
-# Solus
-eopkg install glow
-```
+## Mermaid rendering
 
-```bash
-# Windows (with Chocolatey, Scoop, or Winget)
-choco install glow
-scoop install glow
-winget install charmbracelet.glow
-```
+When Windows Terminal advertises Sixel support (`WT_SESSION` set + a recent version), moonpool will:
 
-```bash
-# Android (with termux)
-pkg install glow
-```
+1. Extract every ` ```mermaid ` fence into a placeholder.
+2. Shell out to an embedded `mmdr.exe` (a tiny Rust renderer) to produce a PNG.
+3. Auto-fit the PNG to the available pane width, resampled with Catmull-Rom.
+4. Encode to Sixel and splice it back into the rendered output.
+5. Cache the result keyed by `sha256(source + width + theme)` so re-renders are instant.
 
-```bash
-# Ubuntu (Snapcraft)
-sudo snap install glow
-```
+Knobs:
 
-```bash
-# Debian/Ubuntu
-sudo mkdir -p /etc/apt/keyrings
-curl -fsSL https://repo.charm.sh/apt/gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/charm.gpg
-echo "deb [signed-by=/etc/apt/keyrings/charm.gpg] https://repo.charm.sh/apt/ * *" | sudo tee /etc/apt/sources.list.d/charm.list
-sudo apt update && sudo apt install glow
-```
+| Env var | Default | Purpose |
+|---------|---------|---------|
+| `MOONPOOL_MERMAID_THEME` | dark | Path to a Mermaid theme JSON (or `dark` / `light`) |
+| `MOONPOOL_MERMAID_CELL_PX` | 10 | Pixel width per terminal column (for auto-fit) |
+| `MOONPOOL_MERMAID_MAX_PX` | 1600 | Hard cap on PNG width |
 
-```bash
-# Fedora/RHEL
-echo '[charm]
-name=Charm
-baseurl=https://repo.charm.sh/yum/
-enabled=1
-gpgcheck=1
-gpgkey=https://repo.charm.sh/yum/gpg.key' | sudo tee /etc/yum.repos.d/charm.repo
-sudo yum install glow
-```
+On terminals without Sixel, mermaid blocks fall through as readable code fences.
 
-Or download a binary from the [releases][releases] page. MacOS, Linux, Windows,
-FreeBSD and OpenBSD binaries are available, as well as Debian, RPM, and Alpine
-packages. ARM builds are also available for macOS, Linux, FreeBSD and OpenBSD.
+## Config file
 
-### Go
-
-Or just install it with `go`:
-
-```bash
-go install github.com/charmbracelet/glow/v2@latest
-```
-
-### Build (requires Go 1.21+)
-
-```bash
-git clone https://github.com/charmbracelet/glow.git
-cd glow
-go build
-```
-
-[releases]: https://github.com/charmbracelet/glow/releases
-
-## The TUI
-
-Simply run `glow` without arguments to start the textual user interface and
-browse local. Glow will find local markdown files in the
-current directory and below or, if you’re in a Git repository, Glow will search
-the repo.
-
-Markdown files can be read with Glow's high-performance pager. Most of the
-keystrokes you know from `less` are the same, but you can press `?` to list
-the hotkeys.
-
-## The CLI
-
-In addition to a TUI, Glow has a CLI for working with Markdown. To format a
-document use a markdown source as the primary argument:
-
-```bash
-# Read from file
-glow README.md
-
-# Read from stdin
-echo "[Glow](https://github.com/charmbracelet/glow)" | glow -
-
-# Fetch README from GitHub / GitLab
-glow github.com/charmbracelet/glow
-
-# Fetch markdown from HTTP
-glow https://host.tld/file.md
-```
-
-### Word Wrapping
-
-The `-w` flag lets you set a maximum width at which the output will be wrapped:
-
-```bash
-glow -w 60
-```
-
-### Paging
-
-CLI output can be displayed in your preferred pager with the `-p` flag. This defaults
-to the ANSI-aware `less -r` if `$PAGER` is not explicitly set.
-
-### Styles
-
-You can choose a style with the `-s` flag. When no flag is provided `glow` tries
-to detect your terminal's current background color and automatically picks
-either the `dark` or the `light` style for you.
-
-```bash
-glow -s [dark|light]
-```
-
-Alternatively you can also supply a custom JSON stylesheet:
-
-```bash
-glow -s mystyle.json
-```
-
-For additional usage details see:
-
-```bash
-glow --help
-```
-
-Check out the [Glamour Style Section](https://github.com/charmbracelet/glamour/blob/master/styles/gallery/README.md)
-to find more styles. Or [make your own](https://github.com/charmbracelet/glamour/tree/master/styles)!
-
-## The Config File
-
-If you find yourself supplying the same flags to `glow` all the time, it's
-probably a good idea to create a config file. Run `glow config`, which will open
-it in your favorite $EDITOR. Alternatively you can manually put a file named
-`glow.yml` in the default config path of you platform. If you're not sure where
-that is, please refer to `glow --help`.
-
-Here's an example config:
+Run `moonpool config` to open `moonpool.yml` in `$EDITOR`. Default location is platform-dependent — `moonpool --help` tells you exactly where.
 
 ```yaml
-# style name or JSON path (default "auto")
-style: "light"
-# mouse wheel support (TUI-mode only)
-mouse: true
-# use pager to display markdown
-pager: true
-# at which column should we word wrap?
-width: 80
-# show all files, including hidden and ignored.
+style: "dark"
+mouse: false
+pager: false
+width: 100
 all: false
-# show line numbers (TUI-mode only)
-showLineNumbers: false
-# preserve newlines in the output
-preserveNewLines: false
 ```
 
-## Contributing
+The env-var prefix is `MOONPOOL_` (e.g. `MOONPOOL_STYLE=light`).
 
-See [contributing][contribute].
+## Documentation
 
-[contribute]: https://github.com/charmbracelet/glow/contribute
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — pipeline, package layout, mermaid subsystem, roadmap.
+- [`FEATURES.md`](FEATURES.md) — capability matrix and prioritised wishlist.
+- [`TESTING.md`](TESTING.md) — golden files, visual test reports, screencap pipeline.
+- [`AGENTS.md`](AGENTS.md) — guidance for AI agents working on the codebase.
 
-## Feedback
+## Attribution
 
-We’d love to hear your thoughts on this project. Feel free to drop us a note!
+moonpool began as a hard fork of [charmbracelet/glow](https://github.com/charmbracelet/glow) — the original "render markdown on the CLI with pizzazz" tool by [Charm](https://charm.sh). The rendering pipeline owes most of its style and a chunk of its structure to glow; the rest of the moonpool codebase has diverged. The original `LICENSE` (MIT, © 2019-2024 Charmbracelet, Inc.) is preserved at the root of the repo.
 
-- [Twitter](https://twitter.com/charmcli)
-- [The Fediverse](https://mastodon.social/@charmcli)
-- [Discord](https://charm.sh/chat)
+The embedded mermaid renderer (`mmdr`) is also MIT — see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 
 ## License
 
-[MIT](https://github.com/charmbracelet/glow/raw/master/LICENSE)
-
----
-
-Part of [Charm](https://charm.sh).
-
-<a href="https://charm.sh/"><img alt="The Charm logo" src="https://stuff.charm.sh/charm-badge.jpg" width="400"></a>
-
-Charm热爱开源 • Charm loves open source
+MIT — see [`LICENSE`](LICENSE).

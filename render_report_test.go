@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/glow/v2/internal/screencap"
+	"github.com/vineeththomasalex/moonpool/v2/internal/screencap"
 )
 
 type reportEntry struct {

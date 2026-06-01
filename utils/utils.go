@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/glamour/ansi"
 	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/glow/v2/internal/moonpoolstyle"
+	"github.com/vineeththomasalex/moonpool/v2/internal/moonpoolstyle"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mitchellh/go-homedir"
 )

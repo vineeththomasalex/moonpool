@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-func TestGlowFlags(t *testing.T) {
+func TestMoonpoolFlags(t *testing.T) {
 	tt := []struct {
 		args  []string
 		check func() bool

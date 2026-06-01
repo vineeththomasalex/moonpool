@@ -4,7 +4,7 @@ Instructions for AI agents working on this codebase.
 
 ## Project Overview
 
-Moonpool is a fork of [charmbracelet/glow](https://github.com/charmbracelet/glow) — a terminal-based markdown renderer. The goal is to add Mermaid diagram support and optimize for Windows Terminal.
+Moonpool is a markdown renderer for the terminal, originally hard-forked from [charmbracelet/glow](https://github.com/charmbracelet/glow) but now diverged. The goal is to add inline Mermaid diagram support and optimize for Windows Terminal.
 
 - **Language**: Go
 - **TUI Framework**: [Bubble Tea](https://github.com/charmbracelet/bubbletea)
@@ -70,7 +70,25 @@ moonpool/
 │   └── utils.go             # RemoveFrontmatter, IsMarkdownFile, WrapCodeBlock, GlamourStyle
 │
 ├── internal/
-│   └── screencap/           # Win32 window screenshot capture
+│   ├── alerts/              # GitHub Alerts preprocessor (> [!NOTE] etc.)
+│   ├── highlight/           # ==text== highlight preprocessor
+│   ├── typography/          # Smart quotes/dashes/ellipsis preprocessor
+│   ├── links/               # OSC 8 hyperlink post-processor
+│   ├── mermaid/             # Mermaid block renderer (embeds mmdr.exe + go-sixel)
+│   │   ├── bin/mmdr.exe     # Embedded Rust mermaid renderer (MIT)
+│   │   ├── themes/dark.json # Embedded dark theme themeVariables (default)
+│   │   ├── embed_windows.go # //go:embed + cache extraction (mmdr.exe + dark.json)
+│   │   ├── embed_other.go   # Stub for non-Windows builds
+│   │   ├── mmdr.go          # Subprocess wrapper -> PNG bytes (+ theme + resize + cache)
+│   │   ├── sixel.go         # PNG -> Sixel escape sequence
+│   │   ├── preprocess.go    # Extract ```mermaid blocks -> placeholders (threads widthPx)
+│   │   ├── postprocess.go   # Splice Sixel back into glamour output
+│   │   ├── detect.go        # Terminal capability + --sixel mode
+│   │   ├── size.go          # TargetWidthPx(cols) — cell-aligned width with env overrides
+│   │   ├── resize.go        # CatmullRom client-side PNG resample (mmdr ignores -w)
+│   │   └── cache.go         # Disk PNG cache keyed by sha(source+width+theme)
+│   ├── moonpoolstyle/       # Custom heading style (colors, underlines)
+│   └── screencap/           # Win32 window screenshot capture (Windows only)
 │       └── screencap_windows.go
 │
 ├── testdata/
@@ -80,7 +98,7 @@ moonpool/
 │
 ├── render_test.go           # Rendering tests (content + golden + visual report)
 ├── render_report_test.go    # Test report infrastructure (TestMain, HTML generation)
-├── glow_test.go             # Original flag tests
+├── moonpool_test.go        # cobra flag tests (inherited from upstream)
 ├── url_test.go              # URL parser tests (network, self-skipping)
 └── utils/utils_test.go      # Utility function tests
 ```
@@ -91,12 +109,18 @@ moonpool/
 Source file/URL → read bytes
     → utils.RemoveFrontmatter()
     → utils.IsMarkdownFile() ? content : utils.WrapCodeBlock()
+    → alerts.Process(content)             # > [!NOTE] -> styled blockquote
+    → highlight.Process(content)          # ==text== -> bold + 🟡
+    → typography.Process(content)         # --, ---, ... -> – — …
+    → mermaid.Preprocess(content)         # ```mermaid blocks -> SHA placeholders + sub map
     → glamour.NewTermRenderer(style, width, ...)
     → renderer.Render(content) → ANSI string
+    → links.AddOSC8Links(out)             # URLs -> OSC 8 hyperlinks
+    → mermaid.PostProcess(out, subs)      # placeholders -> Sixel escape sequences
     → stdout (pipe mode) or pager TUI (interactive mode)
 ```
 
-Key function: `glamourRender()` in `ui/pager.go` (TUI path) and `executeCLI()` in `main.go` (pipe path).
+Key function: `glamourRender()` in `ui/pager.go` (TUI path) and `executeCLI()` in `main.go` (pipe path). The mermaid pre/post pair is gated on `mermaid.SixelSupported()` (TUI) or `mermaid.ParseSixelMode(--sixel).Enabled()` (CLI).
 
 ## Testing Approach
 
@@ -122,7 +146,7 @@ See [TESTING.md](TESTING.md) for the full testing guide.
 - Don't install packages globally — keep everything in `$env:TEMP`
 - Don't push to GitHub without explicit user confirmation
 - Don't add dependencies for testing that aren't Go packages
-- Don't modify the upstream glow code unnecessarily — prefer additive changes
+- Don't rewrite inherited upstream code unnecessarily — prefer additive changes when touching files that originated in glow
 
 ## Planned Work
 

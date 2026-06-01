@@ -11,10 +11,11 @@ import (
 	terminal "github.com/buildkite/terminal-to-html/v3"
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/glow/v2/internal/alerts"
-	"github.com/charmbracelet/glow/v2/internal/highlight"
-	"github.com/charmbracelet/glow/v2/internal/links"
-	"github.com/charmbracelet/glow/v2/internal/typography"
+	"github.com/vineeththomasalex/moonpool/v2/internal/alerts"
+	"github.com/vineeththomasalex/moonpool/v2/internal/highlight"
+	"github.com/vineeththomasalex/moonpool/v2/internal/links"
+	"github.com/vineeththomasalex/moonpool/v2/internal/mermaid"
+	"github.com/vineeththomasalex/moonpool/v2/internal/typography"
 	"github.com/charmbracelet/x/exp/golden"
 )
 
@@ -476,4 +477,93 @@ func TestRenderWidthVariations(t *testing.T) {
 			addReportEntryWithMarkdown(fmt.Sprintf("%s (width=%d)", t.Name(), w), true, input, htmlOut, input)
 		})
 	}
+}
+
+// --- Mermaid Rendering (mmdr + Sixel) ---
+
+
+// --- Mermaid Rendering (mmdr + Sixel) ---
+
+// renderMermaidFixture renders a fixture through the same full pipeline used by
+// the CLI (alerts/highlight/typography preprocessing -> mermaid preprocess ->
+// glamour -> OSC8 links -> mermaid postprocess), forcing Sixel emission so the
+// test exercises the embedded mmdr binary and go-sixel encoder.
+func renderMermaidFixture(t *testing.T, name string) (raw, ansiOut, htmlOut string) {
+t.Helper()
+data, err := os.ReadFile(filepath.Join("testdata", "fixtures", name))
+if err != nil {
+t.Fatalf("failed to read fixture %s: %v", name, err)
+}
+raw = string(data)
+
+r, err := glamour.NewTermRenderer(
+glamour.WithStyles(styles.DarkStyleConfig),
+glamour.WithWordWrap(80),
+)
+if err != nil {
+t.Fatalf("failed to create renderer: %v", err)
+}
+
+content := alerts.Process(raw)
+content = highlight.Process(content)
+content = typography.Process(content)
+content, subs := mermaid.Preprocess(content, nil, 0)
+
+ansiOut, err = r.Render(content)
+if err != nil {
+t.Fatalf("failed to render %s: %v", name, err)
+}
+ansiOut = links.AddOSC8Links(ansiOut)
+ansiOut = mermaid.PostProcess(ansiOut, subs)
+htmlOut = string(terminal.Render([]byte(ansiOut)))
+return raw, ansiOut, htmlOut
+}
+
+func TestRenderMermaid(t *testing.T) {
+raw, ansiOut, htmlOut := renderMermaidFixture(t, "mermaid.md")
+addReportEntryWithFixture(t.Name(), true, raw, htmlOut, "mermaid.md")
+
+// Each of the 3 fenced mermaid blocks should produce a Sixel DCS sequence
+// (ESC P ... ESC \). We don't assert on the exact bytes because they
+// depend on mmdr's layout, but we assert intro/outro count.
+intros := strings.Count(ansiOut, "\x1bP")
+if intros < 3 {
+t.Errorf("expected at least 3 Sixel DCS intros, got %d", intros)
+}
+outros := strings.Count(ansiOut, "\x1b\\")
+if outros < 3 {
+t.Errorf("expected at least 3 Sixel string terminators, got %d", outros)
+}
+
+// No raw mermaid source should leak into the output (in particular, the
+// "flowchart LR" line should be inside a rendered Sixel image, not text).
+if strings.Contains(stripANSI(ansiOut), "flowchart LR") {
+t.Errorf("rendered output still contains raw mermaid source line")
+}
+}
+
+func TestRenderMermaidFallback_NeverMode(t *testing.T) {
+// Force the "never" path: don't call mermaid.Preprocess and assert the
+// fenced block survives untouched into the rendered output.
+data, err := os.ReadFile(filepath.Join("testdata", "fixtures", "mermaid.md"))
+if err != nil {
+t.Fatalf("read fixture: %v", err)
+}
+r, err := glamour.NewTermRenderer(
+glamour.WithStyles(styles.DarkStyleConfig),
+glamour.WithWordWrap(80),
+)
+if err != nil {
+t.Fatalf("create renderer: %v", err)
+}
+out, err := r.Render(string(data))
+if err != nil {
+t.Fatalf("render: %v", err)
+}
+if strings.Contains(out, "\x1bP") {
+t.Errorf("fallback path should not emit Sixel DCS")
+}
+assertContains(t, out, "flowchart LR")
+assertContains(t, out, "sequenceDiagram")
+assertContains(t, out, "classDiagram")
 }
