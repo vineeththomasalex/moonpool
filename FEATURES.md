@@ -111,16 +111,16 @@ Should emit: \e]8;;https://example.com\aclick me\e]8;;\a
 
 ---
 
-#### ~~3. Live Reload / File Watching~~ ✅ ALREADY IMPLEMENTED
+#### ~~3. Live Reload / File Watching~~ ✅ ALREADY IMPLEMENTED *(TUI mode only)*
 | Dimension | Rating |
 |-----------|--------|
 | Relevance | 🟡 Common — useful when editing markdown |
 | Difficulty | ⬜ Trivial |
 | Blocker | None — `fsnotify` is already in `go.mod` |
 
-**Current behavior:** Static view. Must quit and re-open to see changes.
-**Target behavior:** Auto-refresh when file changes on disk.
-**Approach:** Wire `fsnotify` file watcher to pager re-render. The dependency is already present but unused.
+**Current behavior:** `moonpool -t file.md` (TUI mode) auto-reloads when the file changes on disk via fsnotify. **CLI mode (`moonpool file.md` without `-t`) renders to stdout and exits — no watcher.** The status bar shows the file's relative modtime ("modified 2 minutes ago") and refreshes on each reload, so freshness is visible at a glance.
+**Target behavior:** Same, but the gotcha is documented now — see ARCHITECTURE.md "Live reload" section.
+**Approach:** Already wired in `ui/pager.go`: `fsnotify.Watcher` per pager session, triggers `reloadMsg` → `loadLocalMarkdown` → re-render. `loadLocalMarkdown` also refreshes `Modtime` so the status bar stays current.
 
 ---
 

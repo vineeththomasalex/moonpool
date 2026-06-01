@@ -333,6 +333,15 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		note = m.statusMessage
 	} else {
 		note = m.currentDocument.Note
+		// Append a "modified X ago" tail so the user can see live-reload
+		// freshness at a glance. Only when we have a real local file and
+		// a non-zero modtime (URL / stash / virtual docs don't apply).
+		if m.currentDocument.localPath != "" && !m.currentDocument.Modtime.IsZero() {
+			if note != "" {
+				note += " · "
+			}
+			note += "modified " + m.currentDocument.relativeTime()
+		}
 	}
 	note = truncate.StringWithTail(" "+note+" ", uint(max(0, //nolint:gosec
 		m.common.width-

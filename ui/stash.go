@@ -861,6 +861,14 @@ func loadLocalMarkdown(md *markdown) tea.Cmd {
 			return errMsg{err}
 		}
 		md.Body = string(data)
+
+		// Refresh the modtime so the status bar shows a fresh "X ago" after
+		// fsnotify-triggered reloads or editor saves. Best effort: a stat
+		// failure shouldn't block reload of the body we just read.
+		if info, err := os.Stat(md.localPath); err == nil {
+			md.Modtime = info.ModTime()
+		}
+
 		return fetchedMarkdownMsg(md)
 	}
 }
