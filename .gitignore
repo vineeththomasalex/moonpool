@@ -1,6 +1,7 @@
-glow
 moonpool
 moonpool.exe
+moonpool.exe~
+*.exe~
 dist/
 .envrc
 completions/

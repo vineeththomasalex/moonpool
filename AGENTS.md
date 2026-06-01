@@ -4,7 +4,7 @@ Instructions for AI agents working on this codebase.
 
 ## Project Overview
 
-Moonpool is a fork of [charmbracelet/glow](https://github.com/charmbracelet/glow) — a terminal-based markdown renderer. The goal is to add Mermaid diagram support and optimize for Windows Terminal.
+Moonpool is a markdown renderer for the terminal, originally hard-forked from [charmbracelet/glow](https://github.com/charmbracelet/glow) but now diverged. The goal is to add inline Mermaid diagram support and optimize for Windows Terminal.
 
 - **Language**: Go
 - **TUI Framework**: [Bubble Tea](https://github.com/charmbracelet/bubbletea)
@@ -98,7 +98,7 @@ moonpool/
 │
 ├── render_test.go           # Rendering tests (content + golden + visual report)
 ├── render_report_test.go    # Test report infrastructure (TestMain, HTML generation)
-├── glow_test.go             # Original flag tests
+├── moonpool_test.go        # cobra flag tests (inherited from upstream)
 ├── url_test.go              # URL parser tests (network, self-skipping)
 └── utils/utils_test.go      # Utility function tests
 ```
@@ -146,7 +146,7 @@ See [TESTING.md](TESTING.md) for the full testing guide.
 - Don't install packages globally — keep everything in `$env:TEMP`
 - Don't push to GitHub without explicit user confirmation
 - Don't add dependencies for testing that aren't Go packages
-- Don't modify the upstream glow code unnecessarily — prefer additive changes
+- Don't rewrite inherited upstream code unnecessarily — prefer additive changes when touching files that originated in glow
 
 ## Planned Work
 

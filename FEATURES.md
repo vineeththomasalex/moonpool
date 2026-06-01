@@ -59,7 +59,7 @@ These features work today in moonpool — no gaps.
 | Word wrap control | ✅ Good | `-w` flag |
 | Line numbers | ✅ Good | Config option |
 | Mouse support | ✅ Good | Scroll wheel, configurable |
-| Config file | ✅ Good | `glow.yml` |
+| Config file | ✅ Good | `moonpool.yml` |
 
 ---
 
@@ -107,7 +107,7 @@ Should emit: \e]8;;https://example.com\aclick me\e]8;;\a
 **Current behavior:** Links show as `text (URL)` in plain text.
 **Target behavior:** Ctrl+clickable hyperlinks in Windows Terminal.
 **Approach:** Post-process glamour output to wrap URLs in OSC 8 escape sequences. Glamour v2 may already support this — needs verification.
-**Supported by:** mdcat ✅ — this is mdcat's key differentiator over glow.
+**Supported by:** mdcat ✅, moonpool ✅ — every modern terminal markdown viewer now emits OSC 8.
 
 ---
 

@@ -7,7 +7,7 @@ status: living document
 
 # 🌊 Moonpool Architecture
 
-> Moonpool is a fork of **charmbracelet/glow** focused on first-class Windows Terminal support — most notably **inline Mermaid diagrams** via the Sixel graphics protocol.
+> Moonpool is a markdown renderer for the terminal, focused on first-class Windows Terminal support — most notably **inline Mermaid diagrams** via the Sixel graphics protocol. It began life as a hard fork of charmbracelet/glow and has diverged from there.
 
 This document is both the canonical architecture reference *and* the project's "kitchen-sink" markdown fixture: it exercises every rendering feature moonpool supports, so opening it should be a single-glance smoke test for the renderer.
 
@@ -35,10 +35,10 @@ Moonpool exists because *nothing* renders Mermaid inline on Windows Terminal tod
 - **Graceful degradation** — on terminals without Sixel, mermaid blocks remain as readable code fences.
 
 > [!NOTE]
-> Moonpool stays a **strict superset** of upstream glow's behaviour. Every glow flag, style, and keybinding still works; we only *add*.
+> Moonpool preserves the **classic CLI surface** it inherited — every flag, style, and keybinding still works the same way; the mermaid pipeline and Windows-Terminal-specific bits are layered on top.
 
 > [!TIP]
-> If you're contributing for the first time, start with [Mermaid Subsystem](#mermaid-subsystem) — that's where the interesting code lives. Everything else is glow plus thin pre/post-processors.
+> If you're contributing for the first time, start with [Mermaid Subsystem](#mermaid-subsystem) — that's where the interesting code lives. Everything else is the inherited renderer plus thin pre/post-processors.
 
 > [!IMPORTANT]
 > The embedded `mmdr.exe` binary is licensed under MIT — see `THIRD_PARTY_LICENSES.md` for the verbatim notice. Do **not** rebuild it from a non-MIT fork.
@@ -236,7 +236,7 @@ User overrides inside the diagram source — `%%{init: {'themeVariables': {...}}
 2. The result is clamped: `min 400 px`, `max 1600 px` (override with `MOONPOOL_MERMAID_MAX_PX`).
 3. After mmdr returns the PNG, `resizePNGIfWider` uses `golang.org/x/image/draw.CatmullRom` to resample down to the target. Aspect ratio is preserved; if the natural width is already ≤ target, the PNG is returned untouched.
 
-The TUI delivers resize awareness for free: Bubble Tea fires `WindowSizeMsg` on every pane resize → glow's `glamourRender()` re-runs → `Preprocess` is called again with the new `width` → the cache (keyed on width) makes the second visit near-instant.
+The TUI delivers resize awareness for free: Bubble Tea fires `WindowSizeMsg` on every pane resize → the pager's `glamourRender()` re-runs → `Preprocess` is called again with the new `width` → the cache (keyed on width) makes the second visit near-instant.
 
 ### Caching
 
@@ -349,7 +349,7 @@ Recently shipped:
 
 Got an idea? File an issue or open a PR. Useful reading material before contributing:
 
-- Glow upstream: https://github.com/charmbracelet/glow
+- Original upstream (pre-fork): https://github.com/charmbracelet/glow
 - Glamour internals: https://github.com/charmbracelet/glamour
 - mmdr (the renderer): https://github.com/1jehuang/mermaid-rs-renderer
 - Sixel reference: https://en.wikipedia.org/wiki/Sixel
@@ -433,7 +433,7 @@ moonpool --sixel=always ARCHITECTURE.md
 
 ### Links & images
 
-Inline: [Glow upstream](https://github.com/charmbracelet/glow).
+Inline: [Glamour](https://github.com/charmbracelet/glamour) (the renderer moonpool wraps).
 Reference: see [the mmdr repo][mmdr] for the renderer source.
 Autolink: <https://github.com/charmbracelet/glamour>.
 Image alt text: ![Moonpool logo](https://example.invalid/logo.png)

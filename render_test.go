@@ -11,11 +11,11 @@ import (
 	terminal "github.com/buildkite/terminal-to-html/v3"
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/glow/v2/internal/alerts"
-	"github.com/charmbracelet/glow/v2/internal/highlight"
-	"github.com/charmbracelet/glow/v2/internal/links"
-	"github.com/charmbracelet/glow/v2/internal/mermaid"
-	"github.com/charmbracelet/glow/v2/internal/typography"
+	"github.com/vineeththomasalex/moonpool/v2/internal/alerts"
+	"github.com/vineeththomasalex/moonpool/v2/internal/highlight"
+	"github.com/vineeththomasalex/moonpool/v2/internal/links"
+	"github.com/vineeththomasalex/moonpool/v2/internal/mermaid"
+	"github.com/vineeththomasalex/moonpool/v2/internal/typography"
 	"github.com/charmbracelet/x/exp/golden"
 )
 

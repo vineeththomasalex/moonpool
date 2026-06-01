@@ -4,8 +4,8 @@ import "testing"
 
 func TestURLParser(t *testing.T) {
 	for path, url := range map[string]string{
-		"github.com/charmbracelet/glow":             "https://raw.githubusercontent.com/charmbracelet/glow/master/README.md",
-		"github://charmbracelet/glow":               "https://raw.githubusercontent.com/charmbracelet/glow/master/README.md",
+		"github.com/vineeththomasalex/moonpool":     "https://raw.githubusercontent.com/vineeththomasalex/moonpool/main/README.md",
+		"github://vineeththomasalex/moonpool":       "https://raw.githubusercontent.com/vineeththomasalex/moonpool/main/README.md",
 		"github://caarlos0/dotfiles.fish":           "https://raw.githubusercontent.com/caarlos0/dotfiles.fish/main/README.md",
 		"github://tj/git-extras":                    "https://raw.githubusercontent.com/tj/git-extras/main/Readme.md",
 		"https://github.com/goreleaser/nfpm":        "https://raw.githubusercontent.com/goreleaser/nfpm/main/README.md",
