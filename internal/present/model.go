@@ -2,6 +2,8 @@ package present
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/viewport"
@@ -28,6 +30,12 @@ type Model struct {
 	viewport viewport.Model
 	ready    bool
 	err      string
+
+	// sixelOverflow tracks the extra visual rows the current slide's body
+	// consumes beyond its text-line count, because Sixel DCS sequences
+	// occupy ~20 visual rows but only 1 text-line each. Recomputed on every
+	// render so layout stays aligned to actual visual rows.
+	sixelOverflow int
 }
 
 // NewModel constructs a present.Model.
@@ -100,7 +108,6 @@ func (m *Model) renderCurrent() {
 	if !m.ready || len(m.slides) == 0 {
 		return
 	}
-	m.resizeViewport()
 	body := StripTitleHeading(m.slides[m.current].Body)
 	wrapW := m.width - 4
 	if wrapW < 20 {
@@ -108,11 +115,20 @@ func (m *Model) renderCurrent() {
 	}
 	out, err := m.render(body, wrapW)
 	if err != nil {
+		m.sixelOverflow = 0
+		m.resizeViewport()
 		m.err = err.Error()
 		m.viewport.SetContent(errorStyle.Render(
 			fmt.Sprintf("render error on slide %d: %v", m.current+1, err)))
 		return
 	}
+	// Recompute Sixel overflow BEFORE sizing the viewport — the body region's
+	// text-line allotment must be reduced by the extra visual rows that
+	// embedded Sixel sequences consume, otherwise the footer falls below the
+	// bottom of the screen, the terminal scrolls, and the title gets
+	// overwritten by the scrolled-up Sixel pixels.
+	m.sixelOverflow = countSixelOverflowRows(out)
+	m.resizeViewport()
 	m.err = ""
 	m.viewport.SetContent(out)
 	m.viewport.GotoTop()
@@ -206,11 +222,16 @@ func (m Model) titleRegionHeight() int {
 	return lipgloss.Height(art) + 1 // art + separator
 }
 
-// bodyHeight returns the number of rows available for body content given the
-// current title art height + fixed footer/separator overhead.
+// bodyHeight returns the number of TEXT-LINES available for body content,
+// given the current title art height + fixed footer/separator overhead, MINUS
+// the visual rows consumed by Sixel images in the body. Subtracting the Sixel
+// overflow is essential: each Sixel sequence consumes ~20 visual rows but
+// only one text-line. Without this subtraction the body region would visually
+// overflow the screen, the terminal would scroll, and the title would be
+// overwritten by the scrolled-up Sixel pixels.
 func (m Model) bodyHeight() int {
 	overhead := m.titleRegionHeight() + 2 // separator above footer + footer line
-	h := m.height - overhead
+	h := m.height - overhead - m.sixelOverflow
 	if h < 1 {
 		h = 1
 	}
@@ -333,4 +354,44 @@ func (m Model) footer() string {
 		return lipgloss.NewStyle().Width(m.width).Render(left)
 	}
 	return left + strings.Repeat(" ", gap) + right
+}
+
+// countSixelOverflowRows scans `content` for Sixel DCS sequences (ESC P ...
+// ESC \) and returns the total extra visual rows they consume beyond their
+// text-line count. Each Sixel occupies (cellRows - 1) extra rows, where
+// cellRows = ceil(pixelHeight / cellPxHeight). The pixel height is derived
+// from the number of Sixel bands (one band per 6 vertical pixels, separated
+// by '-'). Cell pixel height defaults to 20 and can be overridden via
+// MOONPOOL_SIXEL_CELL_PX_H — set it lower if your font is taller, higher if
+// shorter, until the footer sits flush with the bottom of the screen.
+func countSixelOverflowRows(content string) int {
+	cellPx := 20
+	if v := strings.TrimSpace(os.Getenv("MOONPOOL_SIXEL_CELL_PX_H")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cellPx = n
+		}
+	}
+	overflow := 0
+	rest := content
+	for {
+		start := strings.Index(rest, "\x1bP")
+		if start < 0 {
+			break
+		}
+		end := strings.Index(rest[start:], "\x1b\\")
+		if end < 0 {
+			break
+		}
+		end += start
+		dcs := rest[start : end+2]
+		bands := strings.Count(dcs, "-") + 1
+		pxRows := bands * 6
+		cellRows := (pxRows + cellPx - 1) / cellPx
+		if cellRows < 1 {
+			cellRows = 1
+		}
+		overflow += cellRows - 1
+		rest = rest[end+2:]
+	}
+	return overflow
 }
