@@ -198,7 +198,7 @@ This is the new code that justifies the fork. The subsystem owns seven jobs:
 
 The `--sixel` flag has three modes:
 
-- `auto` *(default)* — use Sixel **only** if `wt.exe --version` reports ≥ 1.22.
+- `auto` *(default)* — enabled unless `MOONPOOL_SIXEL=off`. Earlier versions of moonpool probed `wt.exe --version` here, but that argument isn't recognised by Windows Terminal — invoking it spawns a help-dialog window on every run. The probe is gone; in 2026 it's safe to assume modern WT or a Sixel-capable terminal, and users on a hostile terminal can opt out via `--sixel=never` or `MOONPOOL_SIXEL=off`.
 - `always` — emit Sixel unconditionally (useful for piping into a file or another terminal).
 - `never` — disable the mermaid pipeline entirely; blocks fall back to syntax-highlighted code fences.
 

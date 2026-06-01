@@ -2,8 +2,6 @@ package mermaid
 
 import (
 	"os"
-	"os/exec"
-	"strconv"
 	"strings"
 )
 
@@ -47,19 +45,25 @@ func (m SixelMode) Enabled() bool {
 // SixelSupported reports whether the current terminal should be assumed
 // Sixel-capable.
 //
-// Policy: **default to enabled**. We only return false when we have positive
-// evidence that Sixel won't work. This is the right default in 2025+ because:
-//   - Windows Terminal has had Sixel since 1.22 (Oct 2024) and is on auto-update.
-//   - WezTerm, mlterm, foot, yaft, kitty, ghostty, contour all support it.
-//   - The most common non-Sixel cases (legacy conhost, classic xterm) either
-//     gracefully ignore the DCS sequence or print garbage — and in those cases
-//     the user can opt out with --sixel=never or MOONPOOL_SIXEL=off.
+// Policy: **default to enabled** and rely on env hints to disable. We do NOT
+// probe terminal capabilities by shelling out to anything — earlier versions of
+// this function called `wt.exe --version`, which spawns a Windows Terminal
+// help-dialog window for every invocation because `--version` is not a
+// recognised wt.exe argument. The user experience (popups everywhere) was
+// strictly worse than the alternative (a transient render glitch on
+// pre-1.22 Windows Terminal, which is on auto-update and ~2 years old now).
 //
 // Detection order:
 //  1. MOONPOOL_SIXEL env var ("on"/"1"/"true" → force on; "off"/"0"/"false" → force off)
-//  2. Confirmed pre-1.22 Windows Terminal (via wt --version, when it parses)
-//  3. Confirmed legacy conhost (no WT_SESSION, no Sixel-friendly TERM/TERM_PROGRAM, on Windows)
-//  4. Default: assume supported.
+//  2. Default: assume supported. Users on a hostile terminal can opt out with
+//     --sixel=never or MOONPOOL_SIXEL=off.
+//
+// Why this is safe:
+//   - Windows Terminal has shipped Sixel since 1.22 (Oct 2024) and auto-updates.
+//   - WezTerm, mlterm, foot, yaft, kitty, ghostty, contour all support Sixel.
+//   - The most common non-Sixel cases (legacy conhost, classic xterm) either
+//     gracefully ignore the DCS sequence or print garbage — and either way
+//     the user can opt out with --sixel=never or MOONPOOL_SIXEL=off.
 func SixelSupported() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("MOONPOOL_SIXEL"))) {
 	case "on", "1", "true", "always":
@@ -67,67 +71,5 @@ func SixelSupported() bool {
 	case "off", "0", "false", "never":
 		return false
 	}
-	if os.Getenv("WT_SESSION") != "" {
-		// Windows Terminal: only deny if we can *prove* version < 1.22.
-		// Empty / unreadable `wt --version` (common when stdout is redirected)
-		// leaves us assuming the user is on a modern build.
-		if known, atLeast := windowsTerminalVersionKnown(1, 22); known && !atLeast {
-			return false
-		}
-		return true
-	}
-	// Not in WT. On Windows the only remaining terminal is usually classic
-	// conhost.exe, which doesn't render Sixel — but it also doesn't crash on
-	// the DCS sequence. We still default to enabled per the policy above; the
-	// user can pass --sixel=never to disable.
 	return true
-}
-
-// windowsTerminalVersionKnown asks wt.exe for its version. It returns
-// (known, atLeast): `known` is true only when we successfully parsed a version
-// number; `atLeast` then says whether that version meets the major.minor
-// constraint. Both are false when wt.exe is missing, errors out, or returns
-// output we can't parse (e.g. empty output when stdout is redirected).
-func windowsTerminalVersionKnown(major, minor int) (known, atLeast bool) {
-	path, err := exec.LookPath("wt.exe")
-	if err != nil {
-		return false, false
-	}
-	out, err := exec.Command(path, "--version").Output()
-	if err != nil {
-		return false, false
-	}
-	if strings.TrimSpace(string(out)) == "" {
-		return false, false
-	}
-	return true, versionAtLeast(string(out), major, minor)
-}
-
-// windowsTerminalVersionAtLeast is kept for backward compatibility with the
-// existing tests. It returns true only when a version is positively known to
-// meet the constraint — empty/missing output yields false.
-func windowsTerminalVersionAtLeast(major, minor int) bool {
-	known, atLeast := windowsTerminalVersionKnown(major, minor)
-	return known && atLeast
-}
-
-func versionAtLeast(text string, major, minor int) bool {
-	for _, field := range strings.Fields(text) {
-		parts := strings.Split(field, ".")
-		if len(parts) < 2 {
-			continue
-		}
-		maj, err1 := strconv.Atoi(parts[0])
-		min, err2 := strconv.Atoi(parts[1])
-		if err1 != nil || err2 != nil {
-			continue
-		}
-		if maj > major || (maj == major && min >= minor) {
-			return true
-		}
-		// First numeric token found that doesn't satisfy the constraint
-		// determines the answer.
-		return false
-	}
-	return false
 }

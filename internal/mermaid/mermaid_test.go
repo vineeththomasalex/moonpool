@@ -78,34 +78,14 @@ func TestSixelSupported_Defaults(t *testing.T) {
 		t.Error("MOONPOOL_SIXEL=on should enable Sixel")
 	}
 
-	// WT_SESSION set + no MOONPOOL_SIXEL → enabled (this is the regression we
-	// fixed: previously we required wt.exe --version to parse, which fails
-	// when the binary returns empty output to a redirected stdout).
+	// WT_SESSION alone does not affect the answer — we no longer probe wt.exe
+	// (that probe spawned a Windows Terminal help-dialog window on every call
+	// because --version isn't a recognised wt.exe argument). The default-on
+	// policy handles WT users implicitly.
 	os.Unsetenv("MOONPOOL_SIXEL")
 	os.Setenv("WT_SESSION", "test-session")
 	if !SixelSupported() {
 		t.Error("WT_SESSION present should imply Sixel support by default")
-	}
-}
-
-func TestVersionAtLeast(t *testing.T) {
-	cases := []struct {
-		text         string
-		major, minor int
-		want         bool
-	}{
-		{"Windows Terminal 1.24.10921.0", 1, 22, true},
-		{"Windows Terminal 1.22.0.0", 1, 22, true},
-		{"Windows Terminal 1.21.999.0", 1, 22, false},
-		{"Windows Terminal 0.99.0", 1, 22, false},
-		{"Windows Terminal 2.0.0", 1, 22, true},
-		{"no version here", 1, 22, false},
-		{"", 1, 22, false},
-	}
-	for _, c := range cases {
-		if got := versionAtLeast(c.text, c.major, c.minor); got != c.want {
-			t.Errorf("versionAtLeast(%q, %d, %d) = %v, want %v", c.text, c.major, c.minor, got, c.want)
-		}
 	}
 }
 
