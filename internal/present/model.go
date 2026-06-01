@@ -219,7 +219,8 @@ func (m Model) bodyHeight() int {
 
 // titleArt renders the current slide's title as ASCII art (centred), with a
 // graceful fallback to lipgloss-styled bold text when the terminal is too
-// narrow or the title is too long for the chosen figlet font.
+// narrow, the title is too long for the chosen figlet font, or the title
+// contains characters the FIGlet font cannot render.
 func (m Model) titleArt() string {
 	if len(m.slides) == 0 {
 		return ""
@@ -237,7 +238,19 @@ func (m Model) titleArt() string {
 			Render(titlePlainStyle.Render(title))
 	}
 
-	fig := figure.NewFigure(title, "small", true)
+	// go-figure's FIGlet fonts only ship ASCII 32-126 glyphs. Feeding it
+	// anything outside that range calls log.Fatal("invalid input.") inside
+	// the library, which kills the whole TUI. Sanitise to printable ASCII
+	// first; if nothing recognisable survives, fall back to plain text.
+	figTitle := asciiForFiglet(title)
+	if figTitle == "" {
+		return lipgloss.NewStyle().
+			Width(m.width).
+			Align(lipgloss.Center).
+			Render(titlePlainStyle.Render(title))
+	}
+
+	fig := figure.NewFigure(figTitle, "small", true)
 	art := fig.String()
 	art = strings.TrimRight(art, "\n")
 	if lipgloss.Width(art) > m.width-4 {
@@ -250,6 +263,51 @@ func (m Model) titleArt() string {
 		Width(m.width).
 		Align(lipgloss.Center).
 		Render(titleArtStyle.Render(art))
+}
+
+// asciiForFiglet converts a slide title to characters that go-figure's bundled
+// FIGlet fonts can render (ASCII 32-126). Smart punctuation is folded down to
+// ASCII equivalents; emoji and any other non-representable runes are dropped.
+// Whitespace is collapsed so multiple stripped runes don't leave gaps.
+func asciiForFiglet(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	prevSpace := false
+	for _, r := range s {
+		var out rune
+		switch r {
+		case '\u2014', '\u2013': // em-dash, en-dash
+			out = '-'
+		case '\u2018', '\u2019', '\u02BC': // curly single quotes, modifier letter apostrophe
+			out = '\''
+		case '\u201C', '\u201D': // curly double quotes
+			out = '"'
+		case '\u2026': // ellipsis
+			// expanded to three dots
+			b.WriteString("...")
+			prevSpace = false
+			continue
+		case '\u00A0': // non-breaking space
+			out = ' '
+		default:
+			if r >= 32 && r <= 126 {
+				out = r
+			} else {
+				// Unrenderable rune: treat as a soft space so words don't fuse.
+				out = ' '
+			}
+		}
+		if out == ' ' {
+			if prevSpace {
+				continue
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+		b.WriteRune(out)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func (m Model) footer() string {
