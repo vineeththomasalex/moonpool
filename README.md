@@ -1,8 +1,8 @@
 # 🌊 moonpool
 
-> Render markdown — *with inline Mermaid diagrams* — on the command line.
+> Render markdown — *with inline Mermaid diagrams and local images* — on the command line.
 
-`moonpool` is a terminal markdown renderer purpose-built for **Windows Terminal**, with first-class support for inline **Mermaid diagrams** via the Sixel graphics protocol. It also does everything you'd expect from a TUI markdown viewer: a scrollable pager, OSC 8 clickable links, syntax-highlighted code blocks, themed styles, file browser, and remote URL fetching.
+`moonpool` is a terminal markdown renderer purpose-built for **Windows Terminal**, with first-class support for inline **Mermaid diagrams** and **local images (PNG/JPEG/static GIF)** via the Sixel graphics protocol. It also does everything you'd expect from a TUI markdown viewer: a scrollable pager, OSC 8 clickable links, syntax-highlighted code blocks, themed styles, file browser, and remote URL fetching.
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,7 @@ moonpool --sixel=auto ARCHITECTURE.md
 | `-t`, `--tui` | Force the bubbletea TUI (enables fsnotify auto-reload + status bar) |
 | `-w N`, `--width N` | Hard word-wrap at N columns (0 = disabled) |
 | `-s NAME`, `--style NAME` | Built-in theme: `dark`, `light`, `auto`, or path to JSON |
-| `--sixel auto\|always\|never` | Inline mermaid rendering via Sixel (default `auto`) |
+| `--sixel auto\|always\|never` | Inline mermaid + image rendering via Sixel (default `auto`) |
 | `-p`, `--pager` | Pipe output through `$PAGER` (CLI mode) |
 | `-l`, `--line-numbers` | Show line numbers (TUI mode) |
 | `-a`, `--all` | Show hidden/ignored files in stash |
@@ -77,6 +77,22 @@ Knobs:
 | `MOONPOOL_MERMAID_MAX_PX` | 1600 | Hard cap on PNG width |
 
 On terminals without Sixel, mermaid blocks fall through as readable code fences.
+
+## Local images
+
+`![alt](./screenshot.png)` references that resolve to a **local** PNG, JPEG, or static GIF are decoded, resized to fit the terminal width, and rendered inline as Sixel — same pipeline as mermaid. Honours the same `--sixel` gate.
+
+- **Local files only.** Remote URLs (`http://`, `https://`, `data:`, `file://`) are never fetched — they fall through to glamour's default alt-text rendering. This is a hard security boundary.
+- **Whole-line image references only** for Phase 1 — `![pic](x.png)` on its own line. Inline images (`See ![pic](x.png) here.`) keep their alt-text rendering to avoid layout tearing.
+- **Static frame for GIFs.** Animated playback is a reach feature pending kitty-graphics / iTerm2 protocol support in Windows Terminal.
+- Transparent PNGs are flattened onto white to avoid Sixel quantisation artifacts.
+
+Knobs:
+
+| Env var | Default | Purpose |
+|---------|---------|---------|
+| `MOONPOOL_IMAGE_CELL_PX` | 10 | Pixel width per terminal column |
+| `MOONPOOL_IMAGE_MAX_PX` | 1600 | Hard cap on render width |
 
 ## Config file
 

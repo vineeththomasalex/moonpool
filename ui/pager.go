@@ -14,6 +14,7 @@ import (
 	"github.com/vineeththomasalex/moonpool/v2/internal/alerts"
 	"github.com/vineeththomasalex/moonpool/v2/internal/highlight"
 	"github.com/vineeththomasalex/moonpool/v2/internal/links"
+	"github.com/vineeththomasalex/moonpool/v2/internal/images"
 	"github.com/vineeththomasalex/moonpool/v2/internal/mermaid"
 	"github.com/vineeththomasalex/moonpool/v2/internal/typography"
 	"github.com/vineeththomasalex/moonpool/v2/utils"
@@ -472,6 +473,19 @@ func glamourRender(m pagerModel, markdown string) (string, error) {
 		markdown, mermaidSubs = mermaid.Preprocess(markdown, nil, mermaid.TargetWidthPx(width))
 	}
 
+	// Phase 1 local image rendering — shares the Sixel gate with mermaid.
+	// Resolve image paths relative to the markdown file's directory when
+	// the document is backed by a real local file; otherwise (stash / stdin)
+	// fall back to "" and only absolute paths will resolve.
+	var imageSubs map[string]string
+	if !isCode && mermaid.SixelSupported() {
+		mdDir := ""
+		if m.currentDocument.localPath != "" {
+			mdDir = filepath.Dir(m.currentDocument.localPath)
+		}
+		markdown, imageSubs = images.Preprocess(markdown, mdDir, images.TargetWidthPx(width), nil)
+	}
+
 	out, err := r.Render(markdown)
 	if err != nil {
 		return "", fmt.Errorf("error rendering markdown: %w", err)
@@ -482,6 +496,9 @@ func glamourRender(m pagerModel, markdown string) (string, error) {
 
 	// Post-process: splice rendered mermaid diagrams back in
 	out = mermaid.PostProcess(out, mermaidSubs)
+
+	// Post-process: splice rendered images back in
+	out = images.PostProcess(out, imageSubs)
 
 	if isCode {
 		out = strings.TrimSpace(out)
