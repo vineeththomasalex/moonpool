@@ -1,0 +1,60 @@
+---
+title: "Phase 1 Image Rendering — Recap"
+author: "Copilot"
+---
+
+# 🚀 Local image rendering shipped
+
+Phase 1 of `.png` / `.jpg` / static `.gif` support is live on `main`.
+
+---
+
+## What changed
+
+- New `internal/images/` package (sibling of `internal/mermaid/`)
+- Whole-line `![alt](./pic.png)` references render inline as Sixel
+- Shares the same `--sixel auto|always|never` gate as mermaid
+- Wired into both CLI (`main.go`) and TUI (`ui/pager.go`)
+
+---
+
+## Security boundary
+
+> [!IMPORTANT]
+> moonpool **never fetches remote URLs**. `http://`, `https://`, `data:`, `file://` references all fall through to plain alt text. This is deliberate and not configurable.
+
+Only local files on disk are decoded and rendered.
+
+---
+
+## Pipeline
+
+```mermaid
+flowchart LR
+  md["![alt](./pic.png)"] --> P[Preprocess]
+  P --> R[Decode + resize + flatten]
+  R --> Sixel[mattn/go-sixel encode]
+  Sixel --> Post[PostProcess splice]
+  Post --> Term[Windows Terminal]
+```
+
+---
+
+## What's deliberately out of scope
+
+| Item | Why deferred |
+|------|--------------|
+| Remote URLs | Security — non-goal |
+| Animated GIF | WT lacks kitty-graphics / iTerm2 protocols |
+| SVG | Trivial add via `oksvg` — Phase 2 |
+| Inline-in-paragraph | Layout tear; falls back to alt text |
+
+---
+
+## Asks for you
+
+> [!IMPORTANT]
+> Next-up priority? Suggested order: **In-Document Search → TOC → Color Swatches → SVG**.
+
+- Try it: `moonpool testdata/fixtures/images.md`
+- Files: 16 new tests, all green; 9 packages pass

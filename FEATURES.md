@@ -57,6 +57,7 @@ These features work today in moonpool — no gaps.
 | Multiple styles (dark/light/dracula/etc.) | ✅ Good | 6+ built-in + custom JSON |
 | Remote URL / GitHub fetching | ✅ Good | `moonpool https://...` works |
 | **Local images** (PNG/JPEG/static GIF) | ✅ Good | Inline Sixel rendering, auto-fit width, never fetches remote URLs |
+| **`.mdp` slide-deck rendering** | ✅ Good | Paged presentation; `---` separates slides; `-P` forces on any `.md`; auto-falls-back when not a TTY |
 | Word wrap control | ✅ Good | `-w` flag |
 | Line numbers | ✅ Good | Config option |
 | Mouse support | ✅ Good | Scroll wheel, configurable |

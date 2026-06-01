@@ -50,6 +50,7 @@ moonpool --sixel=auto ARCHITECTURE.md
 | Flag | Purpose |
 |------|---------|
 | `-t`, `--tui` | Force the bubbletea TUI (enables fsnotify auto-reload + status bar) |
+| `-P`, `--present` | Render as a slide deck (auto-enabled for `.mdp` files) |
 | `-w N`, `--width N` | Hard word-wrap at N columns (0 = disabled) |
 | `-s NAME`, `--style NAME` | Built-in theme: `dark`, `light`, `auto`, or path to JSON |
 | `--sixel auto\|always\|never` | Inline mermaid + image rendering via Sixel (default `auto`) |
@@ -93,6 +94,23 @@ Knobs:
 |---------|---------|---------|
 | `MOONPOOL_IMAGE_CELL_PX` | 10 | Pixel width per terminal column |
 | `MOONPOOL_IMAGE_MAX_PX` | 1600 | Hard cap on render width |
+
+## Slide-deck presentation (`.mdp`)
+
+`.mdp` files are markdown files structured as a slide deck — every `---` thematic break starts a new slide, and the first heading on a slide becomes its title. Moonpool renders them as a paged, navigable presentation with one slide at a time on screen.
+
+```bash
+moonpool deck.mdp        # auto-detected by extension
+moonpool -P any.md       # force present mode on any markdown file
+```
+
+- Every `.mdp` is also valid markdown — opens unchanged in any markdown viewer.
+- Optional YAML frontmatter at the top is stripped from the deck (not a page break).
+- Mermaid diagrams and local images render inside slides exactly like in regular markdown.
+- Navigation: `→ space n PgDn` next · `← b p PgUp` prev · `1`–`9` jump to slide · `g/G` first/last · `r` re-render · `q/Esc` quit.
+- Falls back to regular pipeline when stdout isn't a TTY (piping stays grep-friendly).
+
+**Want to turn an existing doc into a deck?** Ask Copilot — the `create-mdp` brain skill writes a lean 3–7-slide `.mdp` from a long markdown source.
 
 ## Config file
 

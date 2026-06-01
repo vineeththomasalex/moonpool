@@ -47,7 +47,7 @@ func WrapCodeBlock(s, language string) string {
 }
 
 var markdownExtensions = []string{
-	".md", ".mdown", ".mkdn", ".mkd", ".markdown",
+	".md", ".mdown", ".mkdn", ".mkd", ".markdown", ".mdp",
 }
 
 // IsMarkdownFile returns whether the filename has a markdown extension.

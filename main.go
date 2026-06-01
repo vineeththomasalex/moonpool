@@ -23,6 +23,7 @@ import (
 	"github.com/vineeththomasalex/moonpool/v2/internal/links"
 	"github.com/vineeththomasalex/moonpool/v2/internal/images"
 	"github.com/vineeththomasalex/moonpool/v2/internal/mermaid"
+	mdpresent "github.com/vineeththomasalex/moonpool/v2/internal/present"
 	"github.com/vineeththomasalex/moonpool/v2/internal/typography"
 	"github.com/vineeththomasalex/moonpool/v2/ui"
 	"github.com/vineeththomasalex/moonpool/v2/utils"
@@ -51,6 +52,7 @@ var (
 	preserveNewLines bool
 	mouse            bool
 	sixelMode        string
+	present          bool
 
 	rootCmd = &cobra.Command{
 		Use:   "moonpool [SOURCE|DIR]",
@@ -184,6 +186,9 @@ func validateOptions(cmd *cobra.Command) error {
 	if pager && tui {
 		return errors.New("cannot use both pager and tui")
 	}
+	if present && (pager || tui) {
+		return errors.New("cannot use --present with --pager or --tui")
+	}
 
 	// validate the glamour style
 	style = viper.GetString("style")
@@ -285,6 +290,21 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		return fmt.Errorf("unable to read from reader: %w", err)
 	}
 
+	// Presentation mode: explicit --present flag, or .mdp extension.
+	// Detected BEFORE the regular preprocessing pipeline because mdpresent.Parse
+	// handles frontmatter itself and splits on `---` before any other transform.
+	// Only honoured when stdout is a terminal — piping should fall through to
+	// the normal markdown renderer so output stays grep-able.
+	isMDP := strings.EqualFold(filepath.Ext(src.URL), ".mdp")
+	wantPresent := present || cmd.Flags().Changed("present") || isMDP
+	if wantPresent && term.IsTerminal(int(os.Stdout.Fd())) {
+		path := ""
+		if !isURL(src.URL) {
+			path = src.URL
+		}
+		return runPresent(path, string(b), cmd.Flags().Changed("width"))
+	}
+
 	b = utils.RemoveFrontmatter(b)
 
 	// render
@@ -384,6 +404,72 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 	}
 }
 
+// runPresent renders the given markdown as a slide deck. `path` is the source
+// file path (used for the footer and to resolve relative image references).
+// Pass "" when the source is stdin or a remote URL — image rendering falls
+// back to the CWD in that case.
+//
+// Each slide is rendered through the same alerts/highlight/typography/mermaid/
+// images pipeline used by executeCLI, so diagrams and inline images work
+// identically inside a deck. Constructing the glamour renderer per slide is
+// intentional: it lets us re-fit word-wrap to the current terminal width on
+// resize without retaining mutable renderer state in the present model.
+func runPresent(path, content string, widthChanged bool) error {
+	slides := mdpresent.Parse(content)
+
+	isCode := false
+
+	renderer := func(slide mdpresent.Slide, termWidth int) (string, error) {
+		wrapW := int(width) //nolint:gosec
+		if !widthChanged && termWidth > 0 {
+			wrapW = termWidth - 4
+		}
+		if wrapW < 20 {
+			wrapW = 20
+		}
+
+		tr, err := glamour.NewTermRenderer(
+			glamour.WithColorProfile(lipgloss.ColorProfile()),
+			utils.GlamourStyle(style, isCode),
+			glamour.WithWordWrap(wrapW),
+			glamour.WithPreservedNewLines(),
+		)
+		if err != nil {
+			return "", err
+		}
+
+		body := slide.Body
+		body = alerts.Process(body)
+		body = highlight.Process(body)
+		body = typography.Process(body)
+
+		var mermaidSubs, imageSubs map[string]string
+		if mermaid.ParseSixelMode(sixelMode).Enabled() {
+			body, mermaidSubs = mermaid.Preprocess(body, nil, mermaid.TargetWidthPx(wrapW))
+			mdDir := ""
+			if path != "" {
+				mdDir = filepath.Dir(path)
+			}
+			body, imageSubs = images.Preprocess(body, mdDir, images.TargetWidthPx(wrapW), nil)
+		}
+
+		out, err := tr.Render(body)
+		if err != nil {
+			return "", err
+		}
+		out = links.AddOSC8Links(out)
+		out = mermaid.PostProcess(out, mermaidSubs)
+		out = images.PostProcess(out, imageSubs)
+		return out, nil
+	}
+
+	filename := ""
+	if path != "" {
+		filename = filepath.Base(path)
+	}
+	return mdpresent.Run(slides, filename, renderer)
+}
+
 func runTUI(path string, content string) error {
 	// Read environment to get debugging stuff
 	cfg, err := env.ParseAs[ui.Config]()
@@ -448,6 +534,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", false, "enable mouse wheel (TUI-mode only)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
 	rootCmd.Flags().StringVar(&sixelMode, "sixel", "auto", "render mermaid diagrams inline via Sixel (auto|always|never)")
+	rootCmd.Flags().BoolVarP(&present, "present", "P", false, "render as a slide deck (auto-enabled for .mdp files)")
 
 	// Config bindings
 	_ = viper.BindPFlag("pager", rootCmd.Flags().Lookup("pager"))
