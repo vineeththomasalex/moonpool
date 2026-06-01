@@ -12,7 +12,9 @@ var ansiCSIOrOSC = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*
 // PostProcess walks `rendered` line by line, locates lines whose visible text
 // (after ANSI stripping) is exactly a placeholder from `subs`, and replaces
 // the whole line with the matching Sixel escape sequence, padded with a
-// leading and trailing newline so the image sits on its own row.
+// leading and trailing blank text-line. The blank lines give the diagram
+// visible breathing room from surrounding paragraphs and provide a safety
+// buffer in case the presenter's visual-row overflow calc is slightly off.
 func PostProcess(rendered string, subs map[string]string) string {
 	if len(subs) == 0 {
 		return rendered
@@ -24,7 +26,7 @@ func PostProcess(rendered string, subs map[string]string) string {
 			continue
 		}
 		if sixelSeq, ok := subs[visible]; ok {
-			lines[i] = sixelSeq
+			lines[i] = "\n" + sixelSeq + "\n"
 		}
 	}
 	return strings.Join(lines, "\n")

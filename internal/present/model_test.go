@@ -60,6 +60,9 @@ func TestAsciiForFiglet(t *testing.T) {
 }
 
 func TestCountSixelOverflowRows(t *testing.T) {
+	// Disable the safety buffer so we can assert the raw cellRows math
+	// independent of the per-Sixel padding default.
+	t.Setenv("MOONPOOL_SIXEL_PAD_ROWS", "0")
 	// With default cellPx=20 and 6 px per band: ceil(bands*6 / 20)
 	// 1 band  → 6px  → ceil(6/20)  = 1 cell  → overflow 0
 	// 4 bands → 24px → ceil(24/20) = 2 cells → overflow 1
@@ -90,17 +93,46 @@ func TestCountSixelOverflowRows(t *testing.T) {
 func TestCountSixelOverflowRows_RespectsEnvOverride(t *testing.T) {
 	// 10 bands = 60 px. cellPx=10 → ceil(60/10)=6 cells → overflow 5
 	t.Setenv("MOONPOOL_SIXEL_CELL_PX_H", "10")
+	t.Setenv("MOONPOOL_SIXEL_PAD_ROWS", "0")
 	body := fakeSixel(10)
 	if got := countSixelOverflowRows(body); got != 5 {
 		t.Errorf("with cellPx=10, overflow = %d, want 5", got)
 	}
 }
 
-// TestView_FitsHeightExactly_NoSixel asserts the baseline frame invariant:
+// TestCountSixelOverflowRows_AppliesBuffer pins the default safety margin so
+// any future change to the default value is visible in the test diff. The
+// buffer protects against scroll-over-title when cell pixel height is
+// mis-estimated (e.g. during a window resize).
+func TestCountSixelOverflowRows_AppliesBuffer(t *testing.T) {
+	// Ensure env is clean so default kicks in (test runs in parallel-safe
+	// order via t.Setenv which restores env on cleanup).
+	t.Setenv("MOONPOOL_SIXEL_PAD_ROWS", "")
+	// Single 4-band Sixel: raw overflow = 1 (24px / 20px = 2 cells).
+	// With default buffer = 2, total overflow = 1 + 2 = 3.
+	if got := countSixelOverflowRows(fakeSixel(4)); got != 3 {
+		t.Errorf("with default buffer, overflow for 4-band Sixel = %d, want 3 (1 raw + 2 buffer)", got)
+	}
+	// Two Sixels: buffer applied per Sixel → 2 * 2 = 4 buffer rows.
+	// Raw: 4-band → 1, 10-band → 2. Total: 1 + 2 + 4 = 7.
+	if got := countSixelOverflowRows(fakeSixel(4) + "\n" + fakeSixel(10)); got != 7 {
+		t.Errorf("two Sixels with default buffer = %d, want 7 (3 raw + 4 buffer)", got)
+	}
+}
+
+func TestCountSixelOverflowRows_RespectsBufferEnv(t *testing.T) {
+	t.Setenv("MOONPOOL_SIXEL_PAD_ROWS", "5")
+	// 4-band: raw=1, +5 buffer = 6.
+	if got := countSixelOverflowRows(fakeSixel(4)); got != 6 {
+		t.Errorf("with PAD_ROWS=5, overflow = %d, want 6", got)
+	}
+}
+
+// TestView_FitsHeight_NoSixel asserts the baseline frame invariant:
 // for a slide with no embedded images, View() produces exactly m.height
 // text-lines. If this regresses, bubbletea's diff renderer will leak stale
 // content into trailing rows on resize/navigation.
-func TestView_FitsHeightExactly_NoSixel(t *testing.T) {
+func TestView_FitsHeight_NoSixel(t *testing.T) {
 	slides := []Slide{{Title: "Hello", Body: "# Hello\n\nSome body text here.", Index: 1}}
 	m := drive(slides, 80, 24)
 	out := m.View()
@@ -109,14 +141,17 @@ func TestView_FitsHeightExactly_NoSixel(t *testing.T) {
 	}
 }
 
-// TestView_FitsHeightExactly_WithSixel is the REGRESSION test for the bug
-// where embedded Sixel images consumed ~20 visual rows but only 1 text-line,
+// TestView_FitsHeight_WithSixel is the REGRESSION test for the bug where
+// embedded Sixel images consumed ~20 visual rows but only 1 text-line,
 // causing the body region to overflow the screen, the terminal to scroll,
 // and the Sixel pixels to overwrite the slide title.
 //
-// The invariant: text-lines + sixel visual overflow == m.height. If that
-// equality breaks, the fix in bodyHeight() has regressed.
-func TestView_FitsHeightExactly_WithSixel(t *testing.T) {
+// The invariant: text-lines + sixel visual overflow <= m.height. With the
+// default per-Sixel safety buffer (2 rows) the total is intentionally a few
+// rows under m.height to absorb mis-estimated cell pixel heights during
+// resize. If the sum ever EXCEEDS m.height the fix in bodyHeight() has
+// regressed and the title will get overwritten.
+func TestView_FitsHeight_WithSixel(t *testing.T) {
 	// 20-band Sixel = 120 px = ~6 cells at default cellPx=20.
 	slides := []Slide{{
 		Title: "Diagram",
@@ -130,19 +165,20 @@ func TestView_FitsHeightExactly_WithSixel(t *testing.T) {
 	sixelOverflow := countSixelOverflowRows(out)
 	visualRows := textLines + sixelOverflow
 
-	if visualRows != 30 {
-		t.Errorf("visual rows = %d (text=%d + sixelOverflow=%d), want 30 — frame doesn't fit screen exactly",
+	if visualRows > 30 {
+		t.Errorf("REGRESSION: frame consumes %d visual rows > height 30 (text=%d + sixelOverflow=%d) — terminal would scroll and overwrite title",
 			visualRows, textLines, sixelOverflow)
 	}
-	if visualRows > 30 {
-		t.Errorf("REGRESSION: frame consumes more visual rows than screen height — terminal would scroll and overwrite title")
+	// Sanity bound: shouldn't be way under either (would indicate the body
+	// region is being unnecessarily starved of rows).
+	if visualRows < 30-8 {
+		t.Errorf("frame is suspiciously short: %d visual rows for height 30 (expected within 8 rows due to per-Sixel buffer)", visualRows)
 	}
 }
 
-// TestView_FitsHeightExactly_MultipleSixels stresses the per-Sixel
-// accumulation in countSixelOverflowRows by including several DCS sequences
-// in one body.
-func TestView_FitsHeightExactly_MultipleSixels(t *testing.T) {
+// TestView_FitsHeight_MultipleSixels stresses the per-Sixel accumulation in
+// countSixelOverflowRows by including several DCS sequences in one body.
+func TestView_FitsHeight_MultipleSixels(t *testing.T) {
 	body := "# Multi\n\n" + fakeSixel(10) + "\n\ntext\n\n" + fakeSixel(15) + "\n\nend"
 	slides := []Slide{{Title: "Multi", Body: body, Index: 1}}
 	m := drive(slides, 80, 40)
@@ -152,8 +188,9 @@ func TestView_FitsHeightExactly_MultipleSixels(t *testing.T) {
 	sixelOverflow := countSixelOverflowRows(out)
 	visualRows := textLines + sixelOverflow
 
-	if visualRows != 40 {
-		t.Errorf("visual rows = %d (text=%d + sixelOverflow=%d), want 40", visualRows, textLines, sixelOverflow)
+	if visualRows > 40 {
+		t.Errorf("REGRESSION: frame consumes %d visual rows > height 40 (text=%d + sixelOverflow=%d)",
+			visualRows, textLines, sixelOverflow)
 	}
 }
 

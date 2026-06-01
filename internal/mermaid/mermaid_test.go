@@ -246,6 +246,24 @@ func TestPostProcess_NilMap(t *testing.T) {
 	}
 }
 
+// TestPostProcess_PadsSixelWithBlankLines verifies the substitution wraps
+// the Sixel sequence in leading and trailing blank text-lines. This gives
+// the rendered diagram visible breathing room from adjacent paragraphs and
+// acts as a safety buffer against the presenter's visual-row overflow
+// mis-estimating during a window resize.
+func TestPostProcess_PadsSixelWithBlankLines(t *testing.T) {
+	const source = "flowchart LR; A-->B"
+	const sixel = "\x1bPq#FAKE\x1b\\"
+	key := placeholderKey(source)
+	subs := map[string]string{key: sixel}
+	rendered := "before\n" + key + "\nafter\n"
+	out := PostProcess(rendered, subs)
+	want := "before\n\n" + sixel + "\n\nafter\n"
+	if out != want {
+		t.Errorf("PostProcess() = %q,\n               want %q", out, want)
+	}
+}
+
 // failRenderer returns a Renderer that fails the test if called. Useful for
 // asserting that Preprocess takes the no-op path on inputs with no mermaid
 // blocks.

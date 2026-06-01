@@ -358,17 +358,26 @@ func (m Model) footer() string {
 
 // countSixelOverflowRows scans `content` for Sixel DCS sequences (ESC P ...
 // ESC \) and returns the total extra visual rows they consume beyond their
-// text-line count. Each Sixel occupies (cellRows - 1) extra rows, where
-// cellRows = ceil(pixelHeight / cellPxHeight). The pixel height is derived
-// from the number of Sixel bands (one band per 6 vertical pixels, separated
-// by '-'). Cell pixel height defaults to 20 and can be overridden via
-// MOONPOOL_SIXEL_CELL_PX_H — set it lower if your font is taller, higher if
-// shorter, until the footer sits flush with the bottom of the screen.
+// text-line count. Each Sixel occupies (cellRows - 1 + bufferRows) extra
+// rows, where cellRows = ceil(pixelHeight / cellPxHeight) and bufferRows is
+// a safety margin (default 2) that intentionally over-reserves space around
+// each diagram so the frame still fits when cell pixel height is
+// mis-estimated (e.g. during a window resize, or with an unusual font). The
+// pixel height is derived from the number of Sixel bands (one band per 6
+// vertical pixels, separated by '-'). Cell pixel height defaults to 20 and
+// can be overridden via MOONPOOL_SIXEL_CELL_PX_H. Buffer rows can be
+// overridden via MOONPOOL_SIXEL_PAD_ROWS (set to 0 to turn the margin off).
 func countSixelOverflowRows(content string) int {
 	cellPx := 20
 	if v := strings.TrimSpace(os.Getenv("MOONPOOL_SIXEL_CELL_PX_H")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			cellPx = n
+		}
+	}
+	bufferRows := 2
+	if v := strings.TrimSpace(os.Getenv("MOONPOOL_SIXEL_PAD_ROWS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			bufferRows = n
 		}
 	}
 	overflow := 0
@@ -390,7 +399,7 @@ func countSixelOverflowRows(content string) int {
 		if cellRows < 1 {
 			cellRows = 1
 		}
-		overflow += cellRows - 1
+		overflow += cellRows - 1 + bufferRows
 		rest = rest[end+2:]
 	}
 	return overflow
