@@ -56,6 +56,7 @@ These features work today in moonpool — no gaps.
 | File browser / stash | ✅ Good | Fuzzy search, directory scanning |
 | Multiple styles (dark/light/dracula/etc.) | ✅ Good | 6+ built-in + custom JSON |
 | Remote URL / GitHub fetching | ✅ Good | `moonpool https://...` works |
+| **Local images** (PNG/JPEG/static GIF) | ✅ Good | Inline Sixel rendering, auto-fit width, never fetches remote URLs |
 | Word wrap control | ✅ Good | `-w` flag |
 | Line numbers | ✅ Good | Config option |
 | Mouse support | ✅ Good | Scroll wheel, configurable |
@@ -293,7 +294,7 @@ graph LR
 
 ---
 
-#### 13. Images (Inline Rendering)
+#### ~~13. Images (Inline Rendering)~~ ✅ PHASE 1 IMPLEMENTED
 ```markdown
 ![Architecture diagram](./diagram.png)
 ```
@@ -301,13 +302,49 @@ graph LR
 | Dimension | Rating |
 |-----------|--------|
 | Relevance | 🔴 Critical — images are everywhere in docs |
-| Difficulty | 🟧 Hard *(was 🟥)* — the Sixel pipeline now exists |
-| Blocker | ~~📺 Windows Terminal does not support Sixel~~ — WT 1.22+ ships Sixel; the mermaid work proves it. Remaining work is goldmark AST handling + local-file/URL fetch + appropriate resampling. |
+| Difficulty | 🟧 Hard *(was 🟥)* — ✅ Shipped Phase 1 |
+| Status | ✅ **Implemented for local PNG / JPEG / static GIF** via the existing mermaid Sixel pipeline |
 
-**Current behavior:** Shows `Image: alt-text →` placeholder.
-**Target behavior:** Inline pixel rendering (when terminal supports it), graceful fallback otherwise.
-**Approach:** Reuse `internal/mermaid/{sixel,resize,cache}.go`. New work: a goldmark transformer that captures `![alt](src)` nodes, a fetcher for `https://` / `file://` sources, and the same `TargetWidthPx`/`resizePNGIfWider` path. Cache key swaps "source string" for "src URL + ETag/mtime + width".
-**Note:** Original "WT doesn't support Sixel" comment is **stale** — `--sixel=auto|always|never` already detects it. The remaining blocker is implementation cost, not platform capability.
+**Behaviour today (Phase 1):**
+- Whole-line image references like `![alt](./screenshot.png)` are decoded, resized to fit the terminal width, and rendered inline as Sixel.
+- Supported formats: PNG, JPEG, static GIF (first frame).
+- **Local files only — moonpool never fetches `http://`, `https://`, `data:`, or `file://` URLs.** Those references are left to glamour's default alt-text rendering. This is a hard security boundary, not an oversight.
+- Animated GIFs surface as their first frame; full animation is tracked as a Phase 2 reach feature (see #16 below).
+- Honours the same `--sixel=auto|always|never` gate as mermaid (`MOONPOOL_SIXEL=off` disables).
+- Inline-in-paragraph image refs (`See ![pic](x.png) here.`) fall back to alt text in Phase 1 — splicing a multi-row Sixel block mid-paragraph would tear the layout.
+- Transparent PNGs are flattened onto a white background to avoid sixel-quantisation artifacts.
+
+**Architecture:** `internal/images/` mirrors the mermaid package shape — `Preprocess` swaps each resolvable whole-line image for a SHA-keyed placeholder, glamour renders the rest, `PostProcess` splices Sixel back in. Reuses `mattn/go-sixel` (already vendored) and `golang.org/x/image/draw` for CatmullRom resampling.
+
+**Environment overrides:**
+
+| Env var | Default | Purpose |
+|:--------|:--------|:--------|
+| `MOONPOOL_IMAGE_CELL_PX` | `10` | Estimated terminal cell width in pixels |
+| `MOONPOOL_IMAGE_MAX_PX` | `1600` | Upper bound on render width |
+
+**Smoke test fixture:** `testdata/fixtures/images.md` exercises local PNG, remote URL (must NOT fetch), inline image (must skip), code-fence image (must skip), and unsupported extension (must skip).
+
+---
+
+#### 16. Animated GIF Playback (Phase 2 — reach)
+```markdown
+![spinner](./loading.gif)
+```
+
+| Dimension | Rating |
+|-----------|--------|
+| Relevance | 🟢 Niche — fun, occasionally illustrative in tutorials |
+| Difficulty | 🟥 Very Hard — terminal-protocol blocker |
+| Blocker | 📺 Sixel has no frame concept (only a flicky "re-emit at cursor" hack). True animation needs the **kitty graphics protocol** or **iTerm2 inline images** — neither is supported by Windows Terminal. |
+
+**Status:** Deliberately deferred. Standard practice in `chafa`, `viu`, `kitty +kitten icat`, `timg` is **first-frame static** when the terminal can't animate natively — that's what Phase 1 already ships.
+
+**When to revisit:** If/when Windows Terminal adds the kitty graphics or iTerm2 protocol, *or* if the user switches their daily driver to kitty / ghostty / WezTerm. The work would be a new render path that:
+1. Detects terminal protocol support (env-only — must not spawn any subprocesses, per the wt.exe-popup lesson).
+2. For kitty/ghostty: emit `_G` graphics frames with the animation control codes.
+3. For iTerm2/WezTerm: base64-encode the raw GIF bytes and wrap in the iTerm2 `]1337;File=` OSC.
+4. Drive playback from the TUI render loop (CLI mode emits first frame as today).
 
 ---
 
@@ -337,11 +374,11 @@ Display: $$\int_0^\infty e^{-x^2} dx = \frac{\sqrt{\pi}}{2}$$
 | Dimension | Rating |
 |-----------|--------|
 | Relevance | 🟡 Common — many GitHub repos use SVG badges and diagrams |
-| Difficulty | 🟧 Hard *(was 🟥)* — Sixel pipeline exists; need a Go SVG rasterizer |
-| Blocker | ~~📺 Same as images~~ — pure-Go SVG rasterizers exist (`oksvg`, `svgo`), they're just imperfect. Approach is identical to Images once SVG → PNG works. |
+| Difficulty | 🟧 Hard *(was 🟥)* — image Sixel pipeline now exists; just need a Go SVG rasterizer |
+| Blocker | ~~📺 Same as images~~ — pure-Go SVG rasterizers exist (`oksvg`, `svgo`), they're just imperfect. With #13 shipped, this is now a localised add-on to `internal/images/`. |
 
-**Current behavior:** SVG images show alt text only.
-**Approach:** Combine with #13 (Images). SVG path: `oksvg.ReadIcon(src) → rasterize to image.RGBA → png.Encode → resizePNGIfWider → encodePNGToSixel`. Cache as usual.
+**Current behavior:** SVG images fall through to glamour's alt-text rendering (Phase 1 `internal/images/` explicitly skips non-PNG/JPEG/GIF extensions).
+**Approach:** Add `.svg` to the supported set in `internal/images/resolve.go`; add an SVG path in `Render` that goes `oksvg.ReadIcon(absPath) → rasterize to image.RGBA → EncodeToSixel`. No other changes needed — preprocess/postprocess/sizing all already work.
 
 ---
 
@@ -382,22 +419,23 @@ Worth noting: glamour has a known bug (issue #313) where nested blockquotes are 
 | ~~5~~ | ~~Highlight `==text==`~~ | 🟢 Niche | 🟦 Easy | ✅ Done |
 | ~~6~~ | ~~Smart Typography~~ | 🟢 Niche | ⬜ Trivial | ✅ Done |
 | ~~12~~ | ~~**Mermaid Diagrams**~~ | 🔴 Critical | 🟥 Very Hard | ✅ Done + dark theme + auto-fit + cache |
+| ~~13~~ | ~~**Local Images** (PNG/JPEG/static GIF)~~ | 🔴 Critical | 🟧 Hard | ✅ Done (Phase 1) — local files only, no remote fetch |
 | **8** | **In-Document Search** ⭐ | 🔴 Critical | 🟨 Medium | **Next up** |
 | 9 | TOC / Outline Nav | 🟡 Common | 🟨 Medium | Next up |
 | 11 | Color Preview Swatches | 🟢 Niche | 🟦 Easy | Quick win |
 | 10 | Definition Lists | 🟢 Niche | ⬜ Trivial | Verify; may already work |
 | 7 | Footnotes | 🟡 Common | 🟨 Medium | Needs glamour fork or preproc |
-| 13 | Images (inline) | 🔴 Critical | 🟧 Hard *(was 🟥)* | Sixel pipeline now exists |
 | 14 | Math / LaTeX | 🟡 Common | 🟦 Easy (P1) / 🟧 Hard (P2) | Phase 2 reuses Sixel pipeline |
-| 15 | SVG Rendering | 🟡 Common | 🟧 Hard *(was 🟥)* | Combine with #13 + `oksvg` |
+| 15 | SVG Rendering | 🟡 Common | 🟧 Hard *(was 🟥)* | Add SVG codec to `internal/images/` |
+| 16 | Animated GIF playback | 🟢 Niche | 🟥 Very Hard | 📺 Reach: needs kitty-graphics or iTerm2 protocol (not in WT) |
 
 ### The new 80/20
 
-Mermaid (the original tentpole feature) plus the seven completed Tier-1 items already cover the "first impression" gap vs GitHub's preview. To close the rest:
+Mermaid + local images (the two tentpole content features) plus the seven completed Tier-1 items already cover the "first impression" gap vs GitHub's preview. To close the rest:
 
 1. **#8 In-Document Search** — biggest visible gap in the TUI itself.
 2. **#9 TOC / Outline** — pairs naturally with search; both are pure TUI.
-3. **#13 Images** — was the "📺 impossible" item; the mermaid Sixel pipeline now reduces it to "Hard, not Very Hard". Same `resize`/`cache`/`sixel.go` files. Biggest content-fidelity win.
-4. **#11 Color Swatches** — half a day of post-processing for a fun design-doc feature.
+3. **#11 Color Swatches** — half a day of post-processing for a fun design-doc feature.
+4. **#15 SVG** — small extension to `internal/images/` once `oksvg` is wired.
 
-Doing 8, 9, 13, 11 in that order would push moonpool past `mdcat` and into "best terminal markdown viewer on Windows" territory.
+Doing 8, 9, 11, 15 in that order would push moonpool past `mdcat` and into "best terminal markdown viewer on Windows" territory.

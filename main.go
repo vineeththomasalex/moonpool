@@ -21,6 +21,7 @@ import (
 	"github.com/vineeththomasalex/moonpool/v2/internal/alerts"
 	"github.com/vineeththomasalex/moonpool/v2/internal/highlight"
 	"github.com/vineeththomasalex/moonpool/v2/internal/links"
+	"github.com/vineeththomasalex/moonpool/v2/internal/images"
 	"github.com/vineeththomasalex/moonpool/v2/internal/mermaid"
 	"github.com/vineeththomasalex/moonpool/v2/internal/typography"
 	"github.com/vineeththomasalex/moonpool/v2/ui"
@@ -323,6 +324,19 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		content, mermaidSubs = mermaid.Preprocess(content, nil, mermaid.TargetWidthPx(int(width)))
 	}
 
+	// Phase 1 local image rendering — same gating as mermaid (any Sixel-off
+	// mode disables this too). mdDir is only meaningful for local sources;
+	// when the markdown came from a URL we pass "" so Resolve falls back to
+	// the CWD (it will still reject the remote ![](https://...) refs).
+	var imageSubs map[string]string
+	if !isCode && mermaid.ParseSixelMode(sixelMode).Enabled() {
+		mdDir := ""
+		if !isURL(src.URL) {
+			mdDir = filepath.Dir(src.URL)
+		}
+		content, imageSubs = images.Preprocess(content, mdDir, images.TargetWidthPx(int(width)), nil)
+	}
+
 	out, err := r.Render(content)
 	if err != nil {
 		return fmt.Errorf("unable to render markdown: %w", err)
@@ -333,6 +347,9 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 
 	// Post-process: splice rendered mermaid diagrams back in
 	out = mermaid.PostProcess(out, mermaidSubs)
+
+	// Post-process: splice rendered images back in
+	out = images.PostProcess(out, imageSubs)
 
 	// display
 	switch {

@@ -20,9 +20,10 @@ This document is both the canonical architecture reference *and* the project's "
 3. [Package Layout](#package-layout)
 4. [Runtime Flow](#runtime-flow)
 5. [Mermaid Subsystem](#mermaid-subsystem)
-6. [Build & Test Flow](#build--test-flow)
-7. [Configuration Surface](#configuration-surface)
-8. [Roadmap](#roadmap)
+6. [Image Subsystem (`internal/images/`)](#image-subsystem-internalimages)
+7. [Build & Test Flow](#build--test-flow)
+8. [Configuration Surface](#configuration-surface)
+9. [Roadmap](#roadmap)
 
 ---
 
@@ -71,22 +72,24 @@ flowchart LR
         D2[highlight]
         D3[typography]
         D4[mermaid.Preprocess]
+        D5[images.Preprocess]
     end
 
     subgraph Post["Post-processors (ANSI → ANSI)"]
         F1[links.AddOSC8Links]
         F2[mermaid.PostProcess]
+        F3[images.PostProcess]
     end
 
-    D --> D1 --> D2 --> D3 --> D4 --> E
-    E --> F1 --> F2 --> G
+    D --> D1 --> D2 --> D3 --> D4 --> D5 --> E
+    E --> F1 --> F2 --> F3 --> G
 ```
 
 A few invariants make this work cleanly:
 
 1. **Pre-processors are pure string-to-string** and run *before* glamour, so they never need to understand ANSI escape sequences.
 2. **Post-processors are ANSI-aware** and only run *after* glamour, so they can splice escape sequences (OSC 8 hyperlinks, Sixel DCS) into the rendered output.
-3. **Mermaid is split across both phases** — `Preprocess` swaps fenced blocks for unique SHA-keyed placeholders; `PostProcess` substitutes those placeholders with the actual Sixel sequences after glamour has done its layout.
+3. **Mermaid and images are split across both phases** — `Preprocess` swaps fenced blocks / image refs for unique SHA-keyed placeholders; `PostProcess` substitutes those placeholders with the actual Sixel sequences after glamour has done its layout.
 
 ---
 
@@ -104,6 +107,7 @@ The repository is organised by *responsibility*, not by file count:
 | `internal/typography/` | Smart quotes / dashes / ellipsis | `Process` |
 | `internal/links/` | URLs → OSC 8 hyperlinks | `AddOSC8Links` |
 | `internal/mermaid/` | Embedded `mmdr.exe` + Sixel pipeline | `Render`, `Preprocess`, `PostProcess` |
+| `internal/images/` | Local-file image rendering (PNG/JPEG/GIF) via Sixel | `Render`, `Preprocess`, `PostProcess`, `Resolve` |
 | `internal/moonpoolstyle/` | Custom heading colours | `Style` |
 | `internal/screencap/` | Win32 window capture (tests only) | `CaptureCommand` |
 
@@ -125,6 +129,12 @@ classDiagram
         +PostProcess(out, subs)
         +SixelSupported() bool
     }
+    class images {
+        +Render(absPath, w) string
+        +Preprocess(md, mdDir, w)
+        +PostProcess(out, subs)
+        +Resolve(mdDir, src)
+    }
     class alerts
     class highlight
     class typography
@@ -132,12 +142,14 @@ classDiagram
     class utils
 
     main --> mermaid
+    main --> images
     main --> alerts
     main --> highlight
     main --> typography
     main --> links
     main --> utils
     ui --> mermaid
+    ui --> images
     ui --> alerts
     ui --> highlight
     ui --> typography
@@ -263,6 +275,55 @@ The `Failed` transition is critical: a single broken diagram must never blow up 
 
 ---
 
+## Image Subsystem (`internal/images/`)
+
+Phase 1 sibling of the mermaid subsystem. Renders local PNG / JPEG / static GIF images referenced by `![alt](path)` markdown syntax as inline Sixel, reusing the same preprocess-render-postprocess shape so the wiring in `main.go` and `ui/pager.go` mirrors the mermaid hooks line-for-line.
+
+### Pipeline
+
+```mermaid
+flowchart LR
+    md["![alt](./pic.png)"] --> P[Preprocess scans whole-line image refs]
+    P -->|"resolves locally?"| R{Resolve}
+    R -->|local file| Load[os.ReadFile + image.Decode]
+    R -->|URL / unsupported| Skip[leave markdown unchanged]
+    Load --> Resize[CatmullRom downsample if wider than target]
+    Resize --> Flatten[composite alpha onto white]
+    Flatten --> Sixel[mattn/go-sixel encode]
+    Sixel --> Sub[(placeholder → sixel map)]
+    P --> Glamour
+    Sub --> Post[PostProcess splices in]
+    Glamour --> Post
+    Post --> Out[ANSI + Sixel]
+```
+
+### Security boundary — local only
+
+The `Resolve` function **never reaches the network or any non-file URI scheme**. It rejects, in this order:
+
+1. Anything containing `://` (catches `http`, `https`, `data`, `file`, ...)
+2. Anything with a leading short ASCII scheme followed by `:` (`mailto:`, `tel:`, `javascript:`, ...) — except Windows drive-letter paths like `C:\foo.png` where the colon is followed by a path separator
+3. Any extension not in `{.png, .jpg, .jpeg, .gif}`
+4. Any path that doesn't exist on disk or that points at a directory
+
+Remote references fall through untouched to glamour, which renders them as alt-text-with-URL. There is no opt-in flag for network fetching, and there isn't going to be one — moonpool views local markdown and refuses to act as an HTTP client for the user's terminal session.
+
+### Whole-line restriction (Phase 1)
+
+The preprocess regex matches `^(\s*)!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$` — note the line anchors. Inline image references (`See ![pic](x.png) here.`) are left as-is. Splicing a multi-row Sixel block into the middle of a paragraph would tear the layout; whole-line images sit on their own row, which is how 95 %+ of real-world markdown uses them anyway.
+
+### Sizing
+
+`images.TargetWidthPx(cols)` mirrors `mermaid.TargetWidthPx` but **without a minimum floor** — a 32×32 icon must stay 32×32, not balloon to 400 px. Override via `MOONPOOL_IMAGE_CELL_PX` and `MOONPOOL_IMAGE_MAX_PX` if your font/zoom needs it.
+
+### What Phase 1 deliberately does NOT do
+
+- Animated GIF playback — Sixel has no frame protocol, WT supports neither kitty-graphics nor iTerm2 inline images. First frame only; full animation is tracked as a reach feature pending terminal-protocol support.
+- SVG — needs an `oksvg` rasteriser path; trivial extension to `Render` when wanted.
+- Disk cache — the render is cheap enough (file read + decode + resize + sixel encode) that the cache from mermaid (which has a mmdr subprocess) is overkill. Add later if profiling shows it.
+
+---
+
 ## Build & Test Flow
 
 The project is plain Go modules — no Make, no Bazel, no codegen.
@@ -298,6 +359,7 @@ Test commands you'll actually run:
 - [x] `internal/highlight` — 100 %
 - [x] `internal/typography` — 100 %
 - [x] `internal/mermaid` — 92 % (the unreachable 8 % is the WT version sniff)
+- [x] `internal/images` — 16 tests, all public functions covered (resolve / render / preprocess / postprocess / sizing)
 - [ ] `ui/pager.go` — ~0 % (Bubble Tea TUI; needs `teatest` harness)
 - [ ] `internal/screencap` — gated behind a build tag; only runs locally
 
@@ -346,6 +408,7 @@ Recently shipped:
 - ✅ In-pager re-render on resize — TUI re-runs Preprocess on every `WindowSizeMsg`; cache makes it cheap.
 - ✅ Dark theme by default with per-variable user override support.
 - ✅ Auto-fit to terminal width with cell-aligned PNG sizing.
+- ✅ **Local image rendering (Phase 1)** — PNG / JPEG / static GIF via `internal/images/`, no remote fetching ever.
 
 Got an idea? File an issue or open a PR. Useful reading material before contributing:
 
