@@ -122,6 +122,11 @@ func (m *Model) renderCurrent() {
 			fmt.Sprintf("render error on slide %d: %v", m.current+1, err)))
 		return
 	}
+	// Loosen line spacing for slide readability — glamour packs list items
+	// tight by default which makes decks feel cramped. Done before Sixel
+	// overflow calc so the extra blank lines are part of the body the
+	// viewport will measure.
+	out = expandLineSpacing(out)
 	// Recompute Sixel overflow BEFORE sizing the viewport — the body region's
 	// text-line allotment must be reduced by the extra visual rows that
 	// embedded Sixel sequences consume, otherwise the footer falls below the
