@@ -211,7 +211,14 @@ func validateOptions(cmd *cobra.Command) error {
 				width = uint(w) //nolint:gosec
 			}
 
-			if width > 120 {
+			if tui {
+				// In TUI mode the pager re-wraps to `min(GlamourMaxWidth,
+				// viewport.Width)` on every render, so a large sentinel
+				// here means the pager naturally tracks the viewport size
+				// (including live re-wrap on resize). The hard prose cap
+				// is intentionally only applied to non-TUI mode below.
+				width = 100000
+			} else if width > 120 {
 				width = 120
 			}
 		}
