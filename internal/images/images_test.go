@@ -241,6 +241,22 @@ func TestPostProcess_StripsAnsiAroundPlaceholder(t *testing.T) {
 	}
 }
 
+// TestPostProcess_PadsSixelWithBlankLines verifies that the substitution
+// wraps the Sixel sequence in leading and trailing blank text-lines. This
+// gives the rendered image visible breathing room from adjacent paragraphs
+// and acts as a buffer against the presenter's visual-row overflow
+// mis-estimating during a window resize.
+func TestPostProcess_PadsSixelWithBlankLines(t *testing.T) {
+	const sixel = "\x1bPq#FAKE\x1b\\"
+	subs := map[string]string{"MOONPOOLIMAGEPHabc123def456": sixel}
+	rendered := "before\nMOONPOOLIMAGEPHabc123def456\nafter\n"
+	out := PostProcess(rendered, subs)
+	want := "before\n\n" + sixel + "\n\nafter\n"
+	if out != want {
+		t.Errorf("PostProcess() = %q,\n               want %q", out, want)
+	}
+}
+
 func TestTargetWidthPx_DefaultsAndOverrides(t *testing.T) {
 	// Default: 80 cols * 10 px = 800
 	if got := TargetWidthPx(80); got != 800 {

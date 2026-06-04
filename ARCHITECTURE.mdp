@@ -1,0 +1,114 @@
+---
+title: "Moonpool Architecture"
+author: "Copilot 📎"
+---
+
+# 🌊 Moonpool
+
+Inline-Mermaid markdown renderer for Windows Terminal — a single self-contained `.exe`, airgap-safe, with graceful fallback when Sixel isn't there.
+
+---
+
+## The pipeline
+
+```mermaid
+flowchart LR
+    A[Source] --> B[Strip frontmatter]
+    B --> Pre[Pre-processors]
+    Pre --> G[glamour.Render]
+    G --> Post[Post-processors]
+    Post --> Out{Output}
+    Out -->|pipe| H[stdout]
+    Out -->|tty| I[Bubble Tea pager]
+
+    subgraph Pre["Pre (text → text)"]
+        D1[alerts] --> D2[highlight] --> D3[typography] --> D4[mermaid] --> D5[images]
+    end
+    subgraph Post["Post (ANSI → ANSI)"]
+        F1[OSC8 links] --> F2[mermaid splice] --> F3[images splice]
+    end
+```
+
+> [!IMPORTANT]
+> Mermaid + images are **split** across pre/post — pre swaps fenced blocks for SHA-keyed placeholders, post substitutes the Sixel after glamour does layout.
+
+---
+
+## Package layout
+
+| Package | Owns |
+|---------|------|
+| `main` | CLI flags, dispatch (pipe vs TUI) |
+| `ui/` | Bubble Tea pager, key map, stash |
+| `internal/mermaid/` | Embedded `mmdr.exe` + Sixel pipeline |
+| `internal/images/` | Local PNG / JPEG / GIF → Sixel |
+| `internal/present/` | `.mdp` parser + presenter |
+| `internal/{alerts,highlight,typography,links}` | Pre/post text helpers |
+
+---
+
+## Mermaid subsystem — the fork's reason to exist
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User
+    participant M as moonpool
+    participant Pre as Preprocess
+    participant R as mmdr.exe
+    participant S as go-sixel
+    participant T as Terminal
+
+    U->>M: moonpool README.md
+    M->>Pre: extract mermaid blocks
+    Pre->>R: stdin → PNG
+    R-->>Pre: PNG bytes
+    Pre->>S: encode → Sixel DCS
+    S-->>M: splice into ANSI
+    M->>T: stdout
+    T-->>U: inline diagram 🎉
+```
+
+- **Cache**: `sha256(src + width + theme + mmdrVersion)` → on-disk PNG · cold ~228 ms · warm ~9 ms (**26× faster**).
+- **Sizing**: cell-aligned target width, `CatmullRom` resample if wider.
+- **Auto-fit**: TUI `WindowSizeMsg` → re-preprocess → cache hit.
+
+---
+
+## Present subsystem — `.mdp` decks
+
+> [!TIP]
+> `---` is the page separator. First heading per page becomes the title (rendered as ASCII art via `go-figure`).
+
+```
+┌─ ASCII title  (centred, purple bold)
+├─ ─── separator
+├─ body         (viewport, scrollable)
+├─ ─── separator
+└─ footer       (page · file · hint)
+```
+
+Every region wrapped in `lipgloss.Width(W).Height(H).MaxHeight(H)` + `tea.ClearScreen` on every nav — because **bubbletea's diff renderer can't see Sixel pixels**, so without this you get ghost mermaids and duplicated footers.
+
+---
+
+## Images subsystem & the security boundary
+
+> [!CAUTION]
+> `internal/images.Resolve` **never** touches the network. It rejects anything with `://`, any non-`file:` scheme, anything outside `{.png .jpg .jpeg .gif}`, and any non-existent path. No opt-in flag for HTTP — and there isn't going to be one.
+
+- Whole-line `![alt](./pic.png)` only — inline images stay as alt-text.
+- Static GIF = first frame (Sixel has no animation protocol).
+- No disk cache yet — `read + decode + resize + encode` is cheap enough.
+
+---
+
+## What's next
+
+| Status | Item |
+|:------:|------|
+| ✅ | Diagram cache · resize re-render · dark theme · auto-fit · local images Phase 1 · `.mdp` decks |
+| ⏳ | Linux/macOS `mmdr` binaries |
+| ⏳ | Concurrent diagram rendering (today: serial) |
+| ⏳ | Kitty graphics protocol · light theme · CSI 14t cell-size query |
+| ⏸️ | Animated GIFs · SVG · PPTX export |

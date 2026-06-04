@@ -21,9 +21,10 @@ This document is both the canonical architecture reference *and* the project's "
 4. [Runtime Flow](#runtime-flow)
 5. [Mermaid Subsystem](#mermaid-subsystem)
 6. [Image Subsystem (`internal/images/`)](#image-subsystem-internalimages)
-7. [Build & Test Flow](#build--test-flow)
-8. [Configuration Surface](#configuration-surface)
-9. [Roadmap](#roadmap)
+7. [Present Subsystem (`internal/present/`)](#present-subsystem-internalpresent)
+8. [Build & Test Flow](#build--test-flow)
+9. [Configuration Surface](#configuration-surface)
+10. [Roadmap](#roadmap)
 
 ---
 
@@ -108,6 +109,7 @@ The repository is organised by *responsibility*, not by file count:
 | `internal/links/` | URLs → OSC 8 hyperlinks | `AddOSC8Links` |
 | `internal/mermaid/` | Embedded `mmdr.exe` + Sixel pipeline | `Render`, `Preprocess`, `PostProcess` |
 | `internal/images/` | Local-file image rendering (PNG/JPEG/GIF) via Sixel | `Render`, `Preprocess`, `PostProcess`, `Resolve` |
+| `internal/present/` | `.mdp` slide-deck parser + Bubble Tea presenter | `Parse`, `Slide`, `Run`, `Model` |
 | `internal/moonpoolstyle/` | Custom heading colours | `Style` |
 | `internal/screencap/` | Win32 window capture (tests only) | `CaptureCommand` |
 
@@ -321,6 +323,78 @@ The preprocess regex matches `^(\s*)!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*
 - Animated GIF playback — Sixel has no frame protocol, WT supports neither kitty-graphics nor iTerm2 inline images. First frame only; full animation is tracked as a reach feature pending terminal-protocol support.
 - SVG — needs an `oksvg` rasteriser path; trivial extension to `Render` when wanted.
 - Disk cache — the render is cheap enough (file read + decode + resize + sixel encode) that the cache from mermaid (which has a mmdr subprocess) is overkill. Add later if profiling shows it.
+
+---
+
+## Present Subsystem (`internal/present/`)
+
+The presenter renders `.mdp` files (or any markdown with `--present`/`-P`) as a paged slide deck. It is intentionally decoupled from the renderer pipeline — the package contains pure parsing + a Bubble Tea model, and the caller injects a `Renderer` closure that owns glamour, mermaid, images, and OSC 8.
+
+### Format
+
+A `.mdp` file is a strict markdown subset, so every deck doubles as a regular doc:
+
+- `---` on its own line is the **page separator** (markdown thematic break).
+- The first heading on a page (`#`–`######`) becomes the page title.
+- Optional YAML frontmatter at the very top is stripped (it is **not** a page break).
+- `---` inside a fenced code block (``` ``` ``` or `~~~`) is **not** a page break.
+- `***` and `___` thematic breaks are deliberately **not** page breaks — keeping them as stylistic dividers means existing docs don't accidentally tear into 30 slides when force-presented.
+
+### Files
+
+| File | Responsibility |
+|------|----------------|
+| `parse.go` | Fence-aware page splitter; strips frontmatter; extracts page titles; `StripTitleHeading` helper. Stdlib only. |
+| `model.go` | Bubble Tea `Model`: ASCII-art title (`go-figure`), centred layout, viewport body, separators, footer. |
+| `present.go` | `Run(slides, filename, renderer)` — alt-screen entry point. |
+| `parse_test.go` | 22 cases: page splitting + frontmatter + heading stripping. |
+
+### Renderer injection
+
+```go
+type Renderer func(body string, termWidth int) (string, error)
+```
+
+The presenter handles the title separately (as ASCII art) — the renderer receives the slide body with the title heading already stripped via `StripTitleHeading`, so glamour doesn't double-render it. `main.runPresent` builds a closure that runs the same pipeline as `executeCLI` (alerts → highlight → typography → mermaid preprocess → images preprocess → glamour → OSC 8 → mermaid postprocess → images postprocess). The renderer is invoked on demand per slide and re-runs on resize, so word-wrap always re-fits to the current terminal width without retaining mutable renderer state in the model.
+
+### Layout
+
+Each frame is composed top-to-bottom with `lipgloss.JoinVertical`:
+
+```
+┌─ ASCII-art title  (`go-figure` "small" font, centred, purple bold)
+├─ ─────────────── separator
+├─ body            (viewport, scrollable, 2-col padding)
+├─ ─────────────── separator
+└─ footer          (page count · filename · nav hint)
+```
+
+Every region's width and height is enforced with `lipgloss.NewStyle().Width(W).Height(H).MaxHeight(H)` so each frame occupies *exactly* (terminal-height) rows. This matters because bubbletea's diff renderer leaves stale content in any row a new frame doesn't touch — without fixed dimensions, navigating between slides leaves ghost footers and orphaned mermaid pixels behind.
+
+If the title is too wide for the terminal in `small` font, the presenter falls back to lipgloss-styled bold text. Below 60 cols (very narrow window) it skips ASCII art entirely.
+
+### Sixel + diff-renderer interaction
+
+Sixel pixels live below bubbletea's cell-grid abstraction — the renderer can't track them. Two consequences:
+
+1. **Frame-to-frame ghosting**: previous slide's mermaid/image pixels stay on screen because no cell got "dirty" to trigger a repaint. Fix: every navigation returns `tea.ClearScreen`, forcing a `\x1b[2J` before the next render.
+2. **Footer drift**: a single Sixel sequence costs 1 text line but consumes ~20 visual rows, pushing footer placement off and leaving multiple footer copies after navigation. Fix: the fixed-dimension layout above + `tea.ClearScreen` together ensure every frame fully owns the screen.
+
+### TTY fallback
+
+`tea.WithAltScreen()` requires a real terminal. If `--present` is set but stdout is not a TTY (piping, redirect), the dispatch in `executeCLI` falls through to the normal pipeline so the output stays grep-friendly. The user sees the deck rendered as a long document with horizontal rules between slides — which is exactly what every other markdown viewer would also do.
+
+### Navigation
+
+| Key | Action |
+|-----|--------|
+| `→` `space` `n` `l` `PgDn` | Next slide |
+| `←` `b` `p` `h` `PgUp` | Previous slide |
+| `1`–`9` | Jump to slide N |
+| `g` `Home` | First slide |
+| `G` `End` | Last slide |
+| `r` | Re-render current slide (force refresh + clear screen) |
+| `q` `Esc` `Ctrl+C` | Quit |
 
 ---
 
